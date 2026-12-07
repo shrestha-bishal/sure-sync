@@ -91,7 +91,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(config_path.read_text(encoding="utf-8"), "accounts: []\n")
             env_contents = env_path.read_text(encoding="utf-8")
             self.assertIn(
-                "API_URL='https://host.docker.internal:3000/api/v1/'",
+                "API_URL='http://localhost:3000/api/v1/'",
                 env_contents,
             )
             self.assertIn("API_KEY=", env_contents)

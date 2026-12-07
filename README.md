@@ -44,7 +44,7 @@ sure-sync accounts list
 sure-sync worker watch
 ```
 
-`sure-sync config init` creates a shared configuration, environment, data, and OFX watch location. The CLI, worker, and web dashboard use those same files. The initial API URL is `https://host.docker.internal:3000/api/v1/`; change it during setup if that hostname or HTTPS is not appropriate for your Sure installation.
+`sure-sync config init` creates a shared configuration, environment, data, and OFX watch location. The CLI, worker, and web dashboard use those same files. The native CLI defaults to `http://localhost:3000/api/v1/` when Sure is running on the same machine; change it during setup if your Sure API uses HTTPS or is hosted elsewhere. The Docker `.env` example uses `host.docker.internal` for container-to-host access.
 
 Run `sure-sync worker process` to process pending files and exit, or `sure-sync worker watch` to keep watching. Start the optional dashboard separately with `sure-sync web`.
 
