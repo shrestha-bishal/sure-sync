@@ -72,13 +72,23 @@ def build_parser():
         dest="worker_command",
         required=True,
     )
-    worker_commands.add_parser(
+    process_parser = worker_commands.add_parser(
         "process",
         help="process pending OFX files and exit",
     )
-    worker_commands.add_parser(
+    process_parser.add_argument(
+        "--transactions",
+        action="store_true",
+        help="show transaction details in a table",
+    )
+    watch_parser = worker_commands.add_parser(
         "watch",
         help="process pending files and watch for new OFX files",
+    )
+    watch_parser.add_argument(
+        "--transactions",
+        action="store_true",
+        help="show transaction details in a table",
     )
 
     web_parser = commands.add_parser(
@@ -393,7 +403,10 @@ def _dispatch(args, paths) -> int:
     if args.command == "worker":
         from worker.main import run_worker
 
-        run_worker(watch=args.worker_command == "watch")
+        run_worker(
+            watch=args.worker_command == "watch",
+            show_transactions=args.transactions,
+        )
         return 0
 
     if args.command == "web":

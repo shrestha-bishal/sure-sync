@@ -14,7 +14,7 @@ from worker.processors.ofx_processor import OFXProcessor
 from worker.parsers.parser import Parser
 
 
-def run_worker(watch: bool = True):
+def run_worker(watch: bool = True, show_transactions: bool = False):
     if not API_URL:
         raise ValueError("API_URL environment variable is not set")
     if not API_KEY:
@@ -33,6 +33,8 @@ def run_worker(watch: bool = True):
 
     parser = Parser()
     api_client = ApiClient(base_url=API_URL, api_key=API_KEY)
+    if show_transactions:
+        api_client.transaction_client.log_transaction_details = False
 
     init_db()
     truncate_transactions()
@@ -78,6 +80,7 @@ def run_worker(watch: bool = True):
         api_client=api_client,
         valid_mappings=valid_mappings,
         stats=stats,
+        show_transactions=show_transactions,
     )
     handler = OFXHandler(processor.process)
 

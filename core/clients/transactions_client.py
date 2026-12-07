@@ -7,9 +7,15 @@ from core.models.creation_result import CreationResult
 class TransactionsClient:
     def __init__(self, base_client):
         self.base = base_client
+        self.log_transaction_details = None
 
     def _log_transaction(self, message, transaction):
-        if not LOG_TRANSACTION_DETAILS:
+        log_details = (
+            LOG_TRANSACTION_DETAILS
+            if self.log_transaction_details is None
+            else self.log_transaction_details
+        )
+        if not log_details:
             log(message)
             return
 

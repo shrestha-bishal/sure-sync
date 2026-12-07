@@ -13,16 +13,40 @@ class OFXProcessor:
         parser,
         api_client,
         valid_mappings,
-        stats
+        stats,
+        show_transactions=False,
     ):
         self.parser = parser
         self.api_client = api_client
         self.valid_mappings = valid_mappings
         self.stats = stats
+        self.show_transactions = show_transactions
+
+    def _log_transaction_table(self, rows):
+        if not rows:
+            return
+
+        headings = ("Date", "Amount", "Type", "Name", "Result")
+        widths = [
+            max(len(headings[index]), *(len(row[index]) for row in rows))
+            for index in range(len(headings))
+        ]
+        log("Transactions:")
+        log("  ".join(
+            heading.ljust(widths[index])
+            for index, heading in enumerate(headings)
+        ))
+        log("  ".join("-" * width for width in widths))
+        for row in rows:
+            log("  ".join(
+                value.ljust(widths[index])
+                for index, value in enumerate(row)
+            ))
 
     def process(self, file_path):
         file_name = os.path.basename(file_path)
         log(f"Processing file: {file_name}") 
+        transaction_rows = []
 
         account_name = None
         bank_name = None 
@@ -86,7 +110,36 @@ class OFXProcessor:
                     sure_account_id=mapping.sure_account_id,
                     data=data)
 
-                result = self.api_client.create_transaction(transaction=transaction)
+                try:
+                    result = self.api_client.create_transaction(
+                        transaction=transaction
+                    )
+                except Exception:
+                    if self.show_transactions:
+                        transaction_rows.append((
+                            transaction.date or "",
+                            self._format_amount(transaction),
+                            transaction.nature or "",
+                            transaction.name or "",
+                            "Failed",
+                        ))
+                    raise
+
+                if self.show_transactions:
+                    if result.is_duplicate:
+                        result_label = "Duplicate"
+                    elif result.is_successful:
+                        result_label = "Created"
+                    else:
+                        result_label = "Failed"
+                    transaction_rows.append((
+                        transaction.date or "",
+                        self._format_amount(transaction),
+                        transaction.nature or "",
+                        transaction.name or "",
+                        result_label,
+                    ))
+
                 create_transaction(mapping.account_ref, transaction, result)
                 upsert_account_sync(mapping.account_ref)
 
@@ -117,7 +170,6 @@ class OFXProcessor:
             )
 
             self.stats.on_failure(file_name, e, os.path.join(DATA_PATH, "stats.json"))
-
         except Exception as e:
             log(f"Error processing {file_name}: {type(e).__name__}")
             move(
@@ -131,6 +183,19 @@ class OFXProcessor:
             )
 
             self.stats.on_failure(file_name, e, os.path.join(DATA_PATH, "stats.json"))
+        finally:
+            if self.show_transactions:
+                self._log_transaction_table(transaction_rows)
+
+    @staticmethod
+    def _format_amount(transaction):
+        amount = (
+            f"{float(transaction.amount):,.2f}"
+            if transaction.amount is not None
+            else ""
+        )
+        currency = transaction.currency or ""
+        return f"{amount} {currency}".strip()
 
     def _load_valid_mappings(self):
         sure_account_ids = {
