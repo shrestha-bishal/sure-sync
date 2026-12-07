@@ -12,6 +12,7 @@ services:
     volumes:
       - "${CONSUME_PATH}:/app/consume"
       - "${DATA_PATH}:/app/data"
+      - "./config.yml:/app/config.yml"
     restart: unless-stopped
 
   web:
@@ -23,6 +24,7 @@ services:
       - "9000:8000"
     volumes:
       - "${DATA_PATH}:/app/data"
+      - "./config.yml:/app/config.yml"
     restart: unless-stopped
     depends_on:
       - worker
