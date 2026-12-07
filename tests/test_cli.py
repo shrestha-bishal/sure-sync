@@ -1,0 +1,253 @@
+import contextlib
+import io
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from dotenv import dotenv_values
+
+from sure_sync import cli
+
+
+class CliTests(unittest.TestCase):
+    def test_remembered_home_is_used_when_no_home_option_is_given(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            home = root / "configured-home"
+            pointer = root / "user-config" / "home"
+            pointer.parent.mkdir()
+            pointer.write_text(str(home), encoding="utf-8")
+
+            with patch.object(cli, "_home_pointer_path", return_value=pointer):
+                resolved = cli._resolve_home(None)
+
+            self.assertEqual(resolved, home.resolve())
+
+    def test_runtime_options_override_env_file_values(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            env_path = root / ".env"
+            env_path.write_text(
+                "API_KEY=file-key\n"
+                "DATA_PATH=from-file\n"
+                f"CONSUME_PATH={root / 'consume-from-file'}\n",
+                encoding="utf-8",
+            )
+            args = cli.build_parser().parse_args(
+                [
+                    "--home",
+                    str(root),
+                    "--env",
+                    str(env_path),
+                    "--data",
+                    str(root / "override-data"),
+                    "accounts",
+                    "list",
+                ]
+            )
+
+            with patch.dict(os.environ, {"API_KEY": "shell-key"}, clear=True):
+                paths = cli._resolve_runtime_paths(args)
+                loaded_api_key = os.environ["API_KEY"]
+                configured_data_path = os.environ["DATA_PATH"]
+
+            self.assertEqual(loaded_api_key, "shell-key")
+            self.assertEqual(paths["data"], (root / "override-data").resolve())
+            self.assertEqual(configured_data_path, str(root / "override-data"))
+            self.assertEqual(paths["config"], (root / "config.yml").resolve())
+            self.assertEqual(
+                paths["consume"],
+                (root / "consume-from-file").resolve(),
+            )
+
+    def test_config_init_creates_shared_files_and_preserves_secret_permissions(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            home = root / "sure-sync"
+            pointer = root / "user-config" / "home"
+            args = cli.build_parser().parse_args(
+                ["--home", str(home), "config", "init"]
+            )
+
+            with (
+                patch.dict(os.environ, {}, clear=True),
+                patch.object(cli, "_home_pointer_path", return_value=pointer),
+                patch.object(
+                    cli,
+                    "user_downloads_path",
+                    return_value=str(root / "downloads"),
+                ),
+                patch("builtins.input", side_effect=["", "", ""]),
+                patch("getpass.getpass", return_value="test-secret"),
+            ):
+                result = cli._initialize(args)
+
+            self.assertEqual(result, 0)
+            config_path = home / "config.yml"
+            env_path = home / ".env"
+            consume_path = root / "downloads" / "consume"
+            self.assertEqual(config_path.read_text(encoding="utf-8"), "accounts: []\n")
+            env_contents = env_path.read_text(encoding="utf-8")
+            self.assertIn(
+                "API_URL='https://host.docker.internal:3000/api/v1/'",
+                env_contents,
+            )
+            self.assertIn("API_KEY=", env_contents)
+            self.assertIn("test-secret", env_contents)
+            parsed_env = dotenv_values(env_path)
+            self.assertEqual(
+                parsed_env["CONFIG_PATH"],
+                str(config_path),
+            )
+            self.assertEqual(
+                parsed_env["CONSUME_PATH"],
+                str(consume_path),
+            )
+            self.assertTrue((home / "data").is_dir())
+            self.assertTrue((consume_path / "processed").is_dir())
+            self.assertTrue((consume_path / "failed").is_dir())
+            self.assertEqual(pointer.read_text(encoding="utf-8").strip(), str(home))
+            if os.name != "nt":
+                self.assertEqual(env_path.stat().st_mode & 0o777, 0o600)
+
+    def test_config_init_does_not_overwrite_existing_files(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            home = Path(temporary_directory) / "sure-sync"
+            home.mkdir()
+            config_path = home / "config.yml"
+            env_path = home / ".env"
+            config_path.write_text("accounts: []\n# keep this\n", encoding="utf-8")
+            env_path.write_text(
+                f"API_KEY=existing\n"
+                f"CONSUME_PATH={home / 'consume'}\n"
+                f"DATA_PATH={home / 'data'}\n",
+                encoding="utf-8",
+            )
+            args = cli.build_parser().parse_args(
+                ["--home", str(home), "config", "init"]
+            )
+
+            with (
+                patch.dict(os.environ, {}, clear=True),
+                patch.object(
+                    cli,
+                    "_home_pointer_path",
+                    return_value=Path(temporary_directory) / "pointer",
+                ),
+                patch("builtins.input", return_value=""),
+            ):
+                result = cli._initialize(args)
+
+            self.assertEqual(result, 0)
+            self.assertEqual(
+                config_path.read_text(encoding="utf-8"),
+                "accounts: []\n# keep this\n",
+            )
+            self.assertIn("API_KEY=existing\n", env_path.read_text(encoding="utf-8"))
+
+    def test_config_init_can_be_cancelled_before_writing(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            home = root / "sure-sync"
+            args = cli.build_parser().parse_args(
+                ["--home", str(home), "config", "init"]
+            )
+
+            with (
+                patch.dict(os.environ, {}, clear=True),
+                patch.object(cli, "_home_pointer_path", return_value=root / "pointer"),
+                patch.object(
+                    cli,
+                    "user_downloads_path",
+                    return_value=str(root / "downloads"),
+                ),
+                patch("builtins.input", side_effect=["", "", "n"]),
+                patch("getpass.getpass", return_value="test-secret"),
+            ):
+                result = cli._initialize(args)
+
+            self.assertEqual(result, 0)
+            self.assertFalse(home.exists())
+            self.assertFalse((root / "pointer").exists())
+
+    def test_accounts_list_displays_bank_id_and_account_number_separately(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            config_path = Path(temporary_directory) / "config.yml"
+            config_path.write_text(
+                "accounts:\n"
+                "  - sure_account_id: 'sure-001'\n"
+                "    bank_name: 'Example Bank'\n"
+                "    account_id: 'acct-1234'\n"
+                "    account_name: 'Everyday'\n"
+                "    bank_id: 'bank-01'\n",
+                encoding="utf-8",
+            )
+
+            from core import account_config
+
+            with (
+                patch.object(account_config, "CONFIG_PATH", str(config_path)),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+            ):
+                cli._list_accounts()
+
+            rendered = output.getvalue()
+            self.assertIn("Bank ID", rendered)
+            self.assertIn("Account number", rendered)
+            self.assertIn("bank-01", rendered)
+            self.assertIn("acct-1234", rendered)
+            self.assertNotIn("bank-01:acct-1234", rendered)
+
+    def test_config_validate_checks_mapping_against_sure_accounts(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            config_path = root / "config.yml"
+            config_path.write_text(
+                "accounts:\n"
+                "  - sure_account_id: 'sure-001'\n"
+                "    bank_name: 'Example Bank'\n"
+                "    account_id: 'acct-1234'\n"
+                "    account_name: 'Everyday'\n"
+                "    bank_id: 'bank-01'\n",
+                encoding="utf-8",
+            )
+            data_path = root / "data"
+            consume_path = root / "consume"
+            data_path.mkdir()
+            consume_path.mkdir()
+            paths = {
+                "config": config_path,
+                "data": data_path,
+                "consume": consume_path,
+            }
+
+            from core import account_config
+            from core.clients.api_client import ApiClient
+
+            with (
+                patch.object(account_config, "CONFIG_PATH", str(config_path)),
+                patch.dict(
+                    os.environ,
+                    {
+                        "API_URL": "https://sure.example/api/v1/",
+                        "API_KEY": "test-key",
+                    },
+                    clear=True,
+                ),
+                patch.object(
+                    ApiClient,
+                    "get_accounts",
+                    return_value=[{"id": "sure-001"}],
+                ),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+            ):
+                result = cli._validate_config(paths)
+
+            self.assertEqual(result, 0)
+            self.assertIn("Configuration is valid.", output.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

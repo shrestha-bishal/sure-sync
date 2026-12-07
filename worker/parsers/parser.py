@@ -1,5 +1,4 @@
-from parsers.ofx_parser import OfxParser
-from parsers.account_mapping_parser import AccountMappingParser
+from worker.parsers.ofx_parser import OfxParser
 
 class Parser:
     def __init__(self):

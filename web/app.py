@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
@@ -24,8 +25,13 @@ api_client = (
 )
 
 # Serve the static files for the dashboard
-app.mount("/static", StaticFiles(directory="web/static"), name="static")
-templates = Jinja2Templates(directory="web/templates")
+WEB_DIRECTORY = Path(__file__).parent
+app.mount(
+    "/static",
+    StaticFiles(directory=WEB_DIRECTORY / "static"),
+    name="static",
+)
+templates = Jinja2Templates(directory=WEB_DIRECTORY / "templates")
 
 @app.on_event("startup")
 def startup_event():

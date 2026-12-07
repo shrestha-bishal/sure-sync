@@ -1,7 +1,7 @@
 # sure-sync
-**Privacy-first, Docker-based local ingestion pipeline for syncing OFX transaction files into the Sure (~~Maybe~~) Finance.**
+**Privacy-first local ingestion pipeline for syncing OFX transaction files into Sure Finance, available through Docker or a native CLI.**
 
-`Sure Sync` is a Docker-based, localised automation service that simplifies importing bank transactions into the ~~Maybe~~ `Sure` finance platform. It is ideal for users whose banks do not provide public APIs, **offering a secure, file-driven workflow for financial data while keeping all sensitive credentials, configuration, and data local**.
+`Sure Sync` is a local automation service that simplifies importing bank transactions into the `Sure` finance platform. It is ideal for users whose banks do not provide public APIs, **offering a secure, file-driven workflow for financial data while keeping all sensitive credentials, configuration, and data local**.
 
 The current release includes a web dashboard for live status, processing statistics, and account mapping management.
 
@@ -17,7 +17,7 @@ The current release includes a web dashboard for live status, processing statist
 
 ## Features
 - Localised, file-based workflow (no need for bank APIs)  
-- Docker-first deployment  
+- Docker or standalone native CLI deployment
 - Automatic deduplication of transactions  
 - Account mappings stored in a local `config.yml`, editable manually or through the optional dashboard
 - Web dashboard for monitoring stats and managing account mappings
@@ -33,6 +33,36 @@ The current release includes a web dashboard for live status, processing statist
 > View the latest Docker image: [ghcr.io/shrestha-bishal/sure-sync-web:latest](https://ghcr.io/shrestha-bishal/sure-sync-web:latest)
 
 ## Deployment Modes
+### Native CLI
+The native CLI runs the worker and optional dashboard without Docker. Install it from a source checkout with `pipx`:
+
+```bash
+pipx install .
+sure-sync config init
+sure-sync config validate
+sure-sync accounts list
+sure-sync worker watch
+```
+
+`sure-sync config init` creates a shared configuration, environment, data, and OFX watch location. The CLI, worker, and web dashboard use those same files. The initial API URL is `https://host.docker.internal:3000/api/v1/`; change it during setup if that hostname or HTTPS is not appropriate for your Sure installation.
+
+Run `sure-sync worker process` to process pending files and exit, or `sure-sync worker watch` to keep watching. Start the optional dashboard separately with `sure-sync web`.
+
+The default configuration and data locations are per-user. Installing the executable system-wide does not make data shared between operating-system users. Run the CLI, worker, and dashboard under the same user or service account, or pass the same `--home` path to each.
+
+To share the native setup with Docker Compose, place the Compose file in the configured home directory beside `.env` and run Compose there. The Compose services mount the configured `CONFIG_PATH` and `DATA_PATH`, and use container paths internally.
+
+Global path overrides apply to every command and must appear before the subcommand:
+
+```bash
+sure-sync --home /path/to/sure-sync accounts list
+sure-sync --config /path/to/config.yml --env /path/to/.env --data /path/to/data worker watch
+```
+
+Use `sure-sync --help` or `<command> --help` for command options. Shell environment variables override matching `.env` values. API keys should be supplied through `.env` or the setup prompt, not command-line arguments.
+
+Version-tagged releases publish native executables for supported platforms alongside the Docker images.
+
 ### **Standalone Mode (worker)**: 
 Runs only the ingestion worker without the UI.
 - Headless execution
@@ -60,10 +90,10 @@ docker pull ghcr.io/shrestha-bishal/sure-sync-web:latest
 ```
 
 ## Prerequisites
-- Docker
-- Docker Compose
 - Sure account with API access
 - Exported OFX files from your bank
+- Docker and Docker Compose for the Compose deployment
+- Python 3.10+ and `pipx` for installing from a source checkout; published standalone binaries include Python
 
 ---
 ## Quick Start
@@ -101,6 +131,7 @@ Edit `.env` to set your Sure API credentials and folder paths. The main `.env` v
 |---|---|---|
 | `CONSUME_PATH` | Local folder to scan for OFX files | `./consume/` |
 | `DATA_PATH` | Host folder for persistent state and stats | `./data/` |
+| `CONFIG_PATH` | Host path to the shared account-mapping file | `./config.yml` |
 | `API_URL` | Sure API base URL | `http://host.docker.internal:3000/api/v1/` |
 | `API_KEY` | Sure API key with read/write access | `your-api-key` |
 | `WEB_BIND_ADDRESS` | Host IP to bind the dashboard to; `127.0.0.1` allows local access only | `127.0.0.1` |

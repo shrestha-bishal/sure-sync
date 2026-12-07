@@ -12,11 +12,10 @@ from core.services.account_service import (
     update_account,
 )
 from core.services.transaction_service import get_all_transactions
+from core.config import DATA_PATH
 from typing import Optional
 
 router = APIRouter(prefix="/api")
-
-DATA_PATH = "/app/data"
 
 
 def _account_response(account: Account) -> dict:

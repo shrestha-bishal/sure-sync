@@ -26,7 +26,7 @@ jobs:
         run: python -m unittest discover -s tests -p "test_*.py" -v
 
       - name: Compile Python sources
-        run: python -m compileall -q core web worker tests
+        run: python -m compileall -q core sure_sync web worker tests scripts
 
   publish:
     runs-on: ubuntu-latest

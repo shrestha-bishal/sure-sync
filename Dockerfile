@@ -15,7 +15,7 @@ FROM base AS worker-stage
 COPY worker/ ./worker/
 
 # Run the app
-CMD ["python", "-u", "worker/main.py"]
+CMD ["python", "-u", "-m", "worker.main"]
 
 # Stage 3: web
 FROM base AS web-stage
