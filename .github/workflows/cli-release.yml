@@ -94,7 +94,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          release_args=()
+          if [[ "${GITHUB_REF_NAME}" == *-alpha* || \
+                "${GITHUB_REF_NAME}" == *-beta* || \
+                "${GITHUB_REF_NAME}" == *-rc* ]]; then
+            release_args+=(--prerelease)
+          fi
+
           gh release create "${GITHUB_REF_NAME}" release-assets/* \
             --generate-notes \
             --verify-tag \
-            --title "Sure Sync ${GITHUB_REF_NAME}"
+            --title "Sure Sync ${GITHUB_REF_NAME}" \
+            "${release_args[@]}"
