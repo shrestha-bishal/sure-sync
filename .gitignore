@@ -1,5 +1,6 @@
 .env
-account-mapping.yml
 __pycache__/
 *.log
-data
+data/
+config.yml
+consume/
