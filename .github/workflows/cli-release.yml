@@ -78,6 +78,11 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download release assets
         uses: actions/download-artifact@v4
         with:
@@ -94,15 +99,24 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          tag="${GITHUB_REF_NAME}"
           release_args=()
-          if [[ "${GITHUB_REF_NAME}" == *-alpha* || \
-                "${GITHUB_REF_NAME}" == *-beta* || \
-                "${GITHUB_REF_NAME}" == *-rc* ]]; then
+          if [[ "${tag}" == *-alpha* || \
+                "${tag}" == *-beta* || \
+                "${tag}" == *-rc* ]]; then
             release_args+=(--prerelease)
           fi
 
-          gh release create "${GITHUB_REF_NAME}" release-assets/* \
-            --generate-notes \
-            --verify-tag \
-            --title "Sure Sync ${GITHUB_REF_NAME}" \
-            "${release_args[@]}"
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            gh release edit "${tag}" \
+              --title "Sure Sync ${tag}" \
+              "${release_args[@]}"
+          else
+            gh release create "${tag}" \
+              --generate-notes \
+              --verify-tag \
+              --title "Sure Sync ${tag}" \
+              "${release_args[@]}"
+          fi
+
+          gh release upload "${tag}" release-assets/* --clobber
