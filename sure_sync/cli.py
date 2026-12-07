@@ -10,7 +10,7 @@ from platformdirs import user_config_path, user_data_path, user_downloads_path
 from requests.exceptions import RequestException
 from yaml import YAMLError
 
-DEFAULT_API_URL = "https://host.docker.internal:3000/api/v1/"
+DEFAULT_API_URL = "http://localhost:3000/api/v1/"
 DEFAULT_WEB_BIND_ADDRESS = "127.0.0.1"
 DEFAULT_WEB_PORT = 9000
 
