@@ -6,6 +6,6 @@ class AccountsClient:
 
     def list(self, params=None):
         url = f"{self.base.base_url}/accounts" #TODO: support pagination retrieval
-        log(f"Sending GET request to {url} with params={params}")
+        log(f"Sending GET request to {url}")
         response = self.base.get("/accounts", params=params)
         return response.get("accounts", [])

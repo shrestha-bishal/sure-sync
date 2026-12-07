@@ -20,3 +20,4 @@
 
 - The optional web dashboard edits the same `config.yml` used by the worker; initial mapping setup does not require the UI.
 - Docker images are tagged with the semantic version on version-tag builds.
+- Transaction details are omitted from worker logs by default; `LOG_TRANSACTION_DETAILS=true` opts in, while account IDs remain masked.

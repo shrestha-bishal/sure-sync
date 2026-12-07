@@ -2,7 +2,7 @@ import os
 import time
 from watchdog.observers.polling import PollingObserver as Observer
 from handlers.ofx_handler import OFXHandler
-from core.helpers.logger import log
+from core.helpers.logger import log, mask_account_ref, mask_identifier
 from core.config import CONSUME_PATH, PROCESSED_DIR, FAILED_DIR, API_URL, API_KEY, DATA_PATH
 from core.db import init_db
 from core.services.transaction_service import truncate_transactions
@@ -64,8 +64,9 @@ for mapping in account_mappings:
 
     else:
         log(
-            f"Mapping for '{key}' points to non-existent Sure account ID "
-            f"'{mapping.sure_account_id}'"
+            f"Mapping for '{mask_account_ref(mapping.bank_id, mapping.account_id)}' "
+            f"points to non-existent Sure account ID "
+            f"'{mask_identifier(mapping.sure_account_id)}'"
         )
         invalid_mappings.append(key)
 

@@ -52,7 +52,7 @@ def _fetch_sure_accounts():
     try:
         return api_client.get_accounts(), None
     except RequestException as error:
-        logger.warning("Unable to fetch Sure accounts: %s", error)
+        logger.warning("Unable to fetch Sure accounts (%s)", type(error).__name__)
         return [], _sure_api_unavailable_message(error)
 
 
@@ -89,7 +89,10 @@ def home(request: Request):
                 params={"account_id": account.sure_account_id}
             )
         except RequestException as error:
-            logger.warning("Unable to fetch Sure transactions: %s", error)
+            logger.warning(
+                "Unable to fetch Sure transactions (%s)",
+                type(error).__name__,
+            )
             sure_api_error = _sure_api_unavailable_message(error)
             recent_transactions[account.sure_account_id] = "Unavailable"
             continue
