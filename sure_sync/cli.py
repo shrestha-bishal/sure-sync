@@ -79,7 +79,12 @@ def build_parser():
     process_parser.add_argument(
         "--transactions",
         action="store_true",
-        help="show transaction details in a table",
+        help="show transaction results in a table",
+    )
+    process_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="preview transactions without changing Sure or local state",
     )
     watch_parser = worker_commands.add_parser(
         "watch",
@@ -412,6 +417,7 @@ def _dispatch(args, paths) -> int:
             watch=args.worker_command == "watch",
             show_transactions=args.transactions,
             show_accounts=getattr(args, "accounts", False),
+            dry_run=getattr(args, "dry_run", False),
         )
         return 0
 

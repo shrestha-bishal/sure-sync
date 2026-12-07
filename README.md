@@ -62,11 +62,13 @@ Replace `macos-arm64` with `macos-x86_64` if that matches your Mac, and replace 
 `sure-sync config init` creates a shared configuration, environment, data, and OFX watch location. It shows the paths and asks for confirmation before creating missing files and folders; existing `config.yml` and `.env` files at those paths are preserved. The CLI, worker, and web dashboard use those same files. The native CLI defaults to `http://localhost:3000/api/v1/` when Sure is running on the same machine; change it during setup if your Sure API uses HTTPS or is hosted elsewhere. The Docker `.env` example uses `host.docker.internal` for container-to-host access.
 
 Run `sure-sync worker process` to process pending files and exit, or `sure-sync worker watch` to keep watching. Start the optional dashboard separately with `sure-sync web`.
-Add `--transactions` to either worker command to print an aligned per-file table of transaction date, amount, type, name, and result. Transaction details are hidden by default; enabling this option will include sensitive names and amounts in console output.
+Use `sure-sync worker process --dry-run` to parse pending OFX files, validate account mappings, and check for duplicates without creating transactions, moving files, or changing local state. This performs read-only requests to Sure and prints a transaction preview; files remain in the consume folder. The preview includes names and amounts, so use it only in a trusted terminal.
+Add `--transactions` to either worker command to print an aligned per-file table of transaction date, amount, type, name, and result. In normal processing, transaction details are hidden by default; enabling this option includes sensitive names and amounts in console output.
 For an interactive account overview while watching, use `sure-sync worker watch --accounts`. Combine it with `--transactions` to keep the account panel visible while transaction tables and worker activity update below it. When output is redirected or non-interactive, the account overview is printed once as a regular table.
 
 ```bash
 sure-sync worker process --transactions
+sure-sync worker process --dry-run
 sure-sync worker watch --transactions
 sure-sync worker watch --accounts --transactions
 ```

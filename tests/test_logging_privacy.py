@@ -1,5 +1,6 @@
 import unittest
 from io import StringIO
+import tempfile
 from unittest.mock import Mock, patch
 
 from core.clients.transactions_client import TransactionsClient
@@ -240,6 +241,107 @@ class LoggingPrivacyTests(unittest.TestCase):
         self.assertIn("Watching for OFX files", rendered)
         self.assertIn("xxx7654", rendered)
         self.assertNotIn("source-987654", rendered)
+
+    def test_dry_run_checks_duplicates_without_mutating_local_or_remote_state(self):
+        account = Account(
+            sure_account_id="sure-account-987654",
+            bank_name="Example Bank",
+            account_id="source-987654",
+            account_name="Everyday",
+            bank_id="bank-123456",
+        )
+        parser = Mock()
+        parser.parse.return_value = [
+            {
+                "bank_id": "bank-123456",
+                "account_id": "source-987654",
+                "date": "2026-01-05",
+                "amount": 125.4,
+                "description": "Grocery Market",
+                "currency": "AUD",
+                "type": "debit",
+            },
+            {
+                "bank_id": "bank-123456",
+                "account_id": "source-987654",
+                "date": "2026-01-08",
+                "amount": 2500.0,
+                "description": "Example Payroll",
+                "currency": "AUD",
+                "type": "credit",
+            },
+        ]
+        api_client = Mock()
+        api_client.transaction_exists.side_effect = [False, True]
+        processor = OFXProcessor(
+            parser=parser,
+            api_client=api_client,
+            valid_mappings={},
+            stats=Mock(),
+            dry_run=True,
+        )
+
+        with (
+            patch.object(
+                processor,
+                "_load_valid_mappings",
+                return_value={"bank-123456:source-987654": account},
+            ),
+            patch("worker.processors.ofx_processor.create_transaction") as store,
+            patch("worker.processors.ofx_processor.upsert_account_sync") as sync,
+            patch("worker.processors.ofx_processor.move") as move_file,
+            patch("worker.processors.ofx_processor.archive_file") as archive,
+            patch("worker.processors.ofx_processor.log"),
+            patch("worker.processors.ofx_processor.log_table") as table,
+        ):
+            processor.process("statement.ofx")
+
+        self.assertEqual(api_client.transaction_exists.call_count, 2)
+        api_client.create_transaction.assert_not_called()
+        store.assert_not_called()
+        sync.assert_not_called()
+        move_file.assert_not_called()
+        archive.assert_not_called()
+        processor.stats.on_success.assert_not_called()
+        processor.stats.on_failure.assert_not_called()
+        self.assertEqual(
+            [row[-1] for row in table.call_args.args[2]],
+            ["Would create", "Duplicate"],
+        )
+
+    def test_worker_dry_run_skips_database_and_stats_initialization(self):
+        from worker import main
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            with (
+                patch.object(main, "CONSUME_PATH", temporary_directory),
+                patch.object(main, "API_URL", "https://sure.example/api/v1/"),
+                patch.object(main, "API_KEY", "test-key"),
+                patch.object(main, "Parser"),
+                patch.object(main, "ApiClient") as api_client_class,
+                patch.object(main, "get_accounts", return_value=[]),
+                patch.object(main, "OFXHandler") as handler_class,
+                patch.object(main, "init_db") as init_db,
+                patch.object(main, "truncate_transactions") as truncate,
+                patch.object(main.AppStats, "load") as load_stats,
+                patch.object(main, "log"),
+            ):
+                api_client_class.return_value.get_accounts.return_value = []
+
+                main._run_worker(
+                    watch=False,
+                    show_transactions=False,
+                    show_accounts=False,
+                    dry_run=True,
+                    dashboard=None,
+                )
+
+        init_db.assert_not_called()
+        truncate.assert_not_called()
+        load_stats.assert_not_called()
+        handler_class.return_value.process_existing_files.assert_called_once_with(
+            temporary_directory
+        )
 
 
 if __name__ == "__main__":

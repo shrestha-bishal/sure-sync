@@ -77,7 +77,10 @@ def run_worker(
     watch: bool = True,
     show_transactions: bool = False,
     show_accounts: bool = False,
+    dry_run: bool = False,
 ):
+    if dry_run and watch:
+        raise ValueError("Dry run is only supported by worker process")
     if not API_URL:
         raise ValueError("API_URL environment variable is not set")
     if not API_KEY:
@@ -98,6 +101,7 @@ def run_worker(
                 watch=watch,
                 show_transactions=show_transactions,
                 show_accounts=show_accounts,
+                dry_run=dry_run,
                 dashboard=dashboard,
             )
     finally:
@@ -105,13 +109,20 @@ def run_worker(
             dashboard.stop()
 
 
-def _run_worker(watch, show_transactions, show_accounts, dashboard):
+def _run_worker(watch, show_transactions, show_accounts, dry_run, dashboard):
     log("App started")
     log("API config validated")
 
-    os.makedirs(CONSUME_PATH, exist_ok=True)
-    os.makedirs(PROCESSED_DIR, exist_ok=True)
-    os.makedirs(FAILED_DIR, exist_ok=True)
+    if dry_run:
+        if not os.path.isdir(CONSUME_PATH):
+            raise FileNotFoundError(
+                f"Watch folder does not exist: {CONSUME_PATH}"
+            )
+        log("Dry run enabled; no local or Sure data will be changed")
+    else:
+        os.makedirs(CONSUME_PATH, exist_ok=True)
+        os.makedirs(PROCESSED_DIR, exist_ok=True)
+        os.makedirs(FAILED_DIR, exist_ok=True)
 
     log(f"Consume directory   : {CONSUME_PATH}")
     log(f"Processed directory : {PROCESSED_DIR}")
@@ -122,8 +133,9 @@ def _run_worker(watch, show_transactions, show_accounts, dashboard):
     if show_transactions:
         api_client.transaction_client.log_transaction_details = False
 
-    init_db()
-    truncate_transactions()
+    if not dry_run:
+        init_db()
+        truncate_transactions()
 
     log("Fetching Sure account information")
     sure_accounts = api_client.get_accounts()
@@ -204,8 +216,10 @@ def _run_worker(watch, show_transactions, show_accounts, dashboard):
         else:
             log("No account mappings configured")
 
-    stats = AppStats.load(os.path.join(DATA_PATH, "stats.json"), valid_mappings)
-    stats.save(os.path.join(DATA_PATH, "stats.json"))
+    stats = None
+    if not dry_run:
+        stats = AppStats.load(os.path.join(DATA_PATH, "stats.json"), valid_mappings)
+        stats.save(os.path.join(DATA_PATH, "stats.json"))
 
     processor = OFXProcessor(
         parser=parser,
@@ -214,6 +228,7 @@ def _run_worker(watch, show_transactions, show_accounts, dashboard):
         stats=stats,
         show_transactions=show_transactions,
         account_activity_callback=account_activity_callback,
+        dry_run=dry_run,
     )
     handler = OFXHandler(processor.process)
 
