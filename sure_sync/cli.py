@@ -90,6 +90,11 @@ def build_parser():
         action="store_true",
         help="show transaction details in a table",
     )
+    watch_parser.add_argument(
+        "--accounts",
+        action="store_true",
+        help="show a live account overview while watching",
+    )
 
     web_parser = commands.add_parser(
         "web",
@@ -406,6 +411,7 @@ def _dispatch(args, paths) -> int:
         run_worker(
             watch=args.worker_command == "watch",
             show_transactions=args.transactions,
+            show_accounts=getattr(args, "accounts", False),
         )
         return 0
 
