@@ -63,10 +63,12 @@ Replace `macos-arm64` with `macos-x86_64` if that matches your Mac, and replace 
 
 Run `sure-sync worker process` to process pending files and exit, or `sure-sync worker watch` to keep watching. Start the optional dashboard separately with `sure-sync web`.
 Add `--transactions` to either worker command to print an aligned per-file table of transaction date, amount, type, name, and result. Transaction details are hidden by default; enabling this option will include sensitive names and amounts in console output.
+For an interactive account overview while watching, use `sure-sync worker watch --accounts`. Combine it with `--transactions` to keep the account panel visible while transaction tables and worker activity update below it. When output is redirected or non-interactive, the account overview is printed once as a regular table.
 
 ```bash
 sure-sync worker process --transactions
 sure-sync worker watch --transactions
+sure-sync worker watch --accounts --transactions
 ```
 
 The default configuration and data locations are per-user. Installing the executable system-wide does not make data shared between operating-system users. Run the CLI, worker, and dashboard under the same user or service account, or pass the same `--home` path to each.

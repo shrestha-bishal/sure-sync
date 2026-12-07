@@ -1,12 +1,15 @@
 import unittest
+from io import StringIO
 from unittest.mock import Mock, patch
 
 from core.clients.transactions_client import TransactionsClient
+from core.helpers.live_dashboard import LiveWorkerDashboard
 from core.models.creation_result import CreationResult
 from core.helpers.logger import mask_account_ref, mask_identifier
 from core.models.account import Account
 from core.models.transaction import Transaction
 from worker.processors.ofx_processor import OFXProcessor
+from rich.console import Console
 
 
 class LoggingPrivacyTests(unittest.TestCase):
@@ -196,10 +199,14 @@ class LoggingPrivacyTests(unittest.TestCase):
                 return_value="processed.ofx",
             ),
             patch("worker.processors.ofx_processor.log") as log_mock,
+            patch("core.helpers.logger.log") as table_log_mock,
         ):
             processor.process("statement.ofx")
 
-        output = [call.args[0] for call in log_mock.call_args_list]
+        output = [
+            call.args[0]
+            for call in (*log_mock.call_args_list, *table_log_mock.call_args_list)
+        ]
         header = next(line for line in output if line.startswith("Date"))
         first_row = next(line for line in output if "Grocery Market" in line)
         second_row = next(line for line in output if "Example Payroll" in line)
@@ -207,6 +214,32 @@ class LoggingPrivacyTests(unittest.TestCase):
         self.assertEqual(header.index("Amount"), second_row.index("2,500.00 AUD"))
         self.assertIn("Created", first_row)
         self.assertIn("Duplicate", second_row)
+
+    def test_live_account_panel_masks_account_identifiers(self):
+        output = StringIO()
+        console = Console(file=output, width=120, record=True)
+        dashboard = LiveWorkerDashboard(
+            account_rows=[{
+                "account_ref": "bank-123456:source-987654",
+                "account": "Everyday",
+                "source": "Example Bank xxx7654",
+                "sure_account": "xxx7654",
+                "latest_transaction": "2026-01-08",
+                "last_activity": "Never",
+                "mapping": "Valid",
+            }],
+            valid_count=1,
+            total_count=1,
+            console=console,
+        )
+        dashboard("2026-12-08T08:43:15 | Watching for OFX files")
+        console.print(dashboard._render())
+
+        rendered = console.export_text()
+        self.assertIn("Everyday", rendered)
+        self.assertIn("Watching for OFX files", rendered)
+        self.assertIn("xxx7654", rendered)
+        self.assertNotIn("source-987654", rendered)
 
 
 if __name__ == "__main__":

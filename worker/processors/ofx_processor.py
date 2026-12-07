@@ -1,5 +1,10 @@
 import os
-from core.helpers.logger import log, mask_account_ref, mask_identifier
+from core.helpers.logger import (
+    log,
+    log_table,
+    mask_account_ref,
+    mask_identifier,
+)
 from core.services.transaction_service import create_transaction
 from core.services.account_service import get_accounts, upsert_account_sync
 from core.account_config import account_ref
@@ -15,33 +20,21 @@ class OFXProcessor:
         valid_mappings,
         stats,
         show_transactions=False,
+        account_activity_callback=None,
     ):
         self.parser = parser
         self.api_client = api_client
         self.valid_mappings = valid_mappings
         self.stats = stats
         self.show_transactions = show_transactions
+        self.account_activity_callback = account_activity_callback
 
     def _log_transaction_table(self, rows):
         if not rows:
             return
 
         headings = ("Date", "Amount", "Type", "Name", "Result")
-        widths = [
-            max(len(headings[index]), *(len(row[index]) for row in rows))
-            for index in range(len(headings))
-        ]
-        log("Transactions:")
-        log("  ".join(
-            heading.ljust(widths[index])
-            for index, heading in enumerate(headings)
-        ))
-        log("  ".join("-" * width for width in widths))
-        for row in rows:
-            log("  ".join(
-                value.ljust(widths[index])
-                for index, value in enumerate(row)
-            ))
+        log_table("Transactions", headings, rows)
 
     def process(self, file_path):
         file_name = os.path.basename(file_path)
@@ -142,6 +135,11 @@ class OFXProcessor:
 
                 create_transaction(mapping.account_ref, transaction, result)
                 upsert_account_sync(mapping.account_ref)
+                if self.account_activity_callback:
+                    self.account_activity_callback(
+                        mapping.account_ref,
+                        transaction.date,
+                    )
 
             move(
                 file_path,

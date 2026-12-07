@@ -13,13 +13,16 @@ from sure_sync import cli
 
 class CliTests(unittest.TestCase):
     def test_worker_commands_accept_transaction_table_option(self):
-        for worker_command in ("process", "watch"):
-            with self.subTest(worker_command=worker_command):
-                args = cli.build_parser().parse_args(
-                    ["worker", worker_command, "--transactions"]
-                )
+        process_args = cli.build_parser().parse_args(
+            ["worker", "process", "--transactions"]
+        )
+        watch_args = cli.build_parser().parse_args(
+            ["worker", "watch", "--transactions", "--accounts"]
+        )
 
-                self.assertTrue(args.transactions)
+        self.assertTrue(process_args.transactions)
+        self.assertTrue(watch_args.transactions)
+        self.assertTrue(watch_args.accounts)
 
     def test_remembered_home_is_used_when_no_home_option_is_given(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
