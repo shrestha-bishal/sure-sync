@@ -62,6 +62,7 @@ sure-sync --config /path/to/config.yml --env /path/to/.env --data /path/to/data 
 Use `sure-sync --help` or `<command> --help` for command options. Shell environment variables override matching `.env` values. API keys should be supplied through `.env` or the setup prompt, not command-line arguments.
 
 Version-tagged releases publish native executables for supported platforms alongside the Docker images.
+Tags containing `-alpha`, `-beta`, or `-rc` are published as GitHub prereleases. For example, push `v4.1.0-alpha.1` to publish an alpha build for testing; use a new suffix such as `v4.1.0-alpha.2` for a subsequent candidate.
 
 ### **Standalone Mode (worker)**: 
 Runs only the ingestion worker without the UI.
