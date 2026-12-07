@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from core.clients.transactions_client import TransactionsClient
+from core.models.creation_result import CreationResult
 from core.helpers.logger import mask_account_ref, mask_identifier
 from core.models.account import Account
 from core.models.transaction import Transaction
@@ -138,6 +139,74 @@ class LoggingPrivacyTests(unittest.TestCase):
         self.assertNotIn("bank-123456", output)
         self.assertNotIn("source-987654", output)
         self.assertNotIn("sure-account-111222", output)
+
+    def test_worker_prints_aligned_transaction_table_when_enabled(self):
+        account = Account(
+            sure_account_id="sure-account-987654",
+            bank_name="Example Bank",
+            account_id="source-987654",
+            account_name="Everyday",
+            bank_id="bank-123456",
+        )
+        parser = Mock()
+        parser.parse.return_value = [
+            {
+                "bank_id": "bank-123456",
+                "account_id": "source-987654",
+                "date": "2026-01-05",
+                "amount": 125.4,
+                "description": "Grocery Market",
+                "currency": "AUD",
+                "type": "debit",
+            },
+            {
+                "bank_id": "bank-123456",
+                "account_id": "source-987654",
+                "date": "2026-01-08",
+                "amount": 2500.0,
+                "description": "Example Payroll",
+                "currency": "AUD",
+                "type": "credit",
+            },
+        ]
+        api_client = Mock()
+        api_client.create_transaction.side_effect = [
+            CreationResult(True, False),
+            CreationResult(True, True),
+        ]
+        processor = OFXProcessor(
+            parser=parser,
+            api_client=api_client,
+            valid_mappings={},
+            stats=Mock(),
+            show_transactions=True,
+        )
+
+        with (
+            patch.object(
+                processor,
+                "_load_valid_mappings",
+                return_value={"bank-123456:source-987654": account},
+            ),
+            patch("worker.processors.ofx_processor.create_transaction"),
+            patch("worker.processors.ofx_processor.upsert_account_sync"),
+            patch("worker.processors.ofx_processor.move"),
+            patch(
+                "worker.processors.ofx_processor.archive_file",
+                return_value="processed.ofx",
+            ),
+            patch("worker.processors.ofx_processor.log") as log_mock,
+        ):
+            processor.process("statement.ofx")
+
+        output = [call.args[0] for call in log_mock.call_args_list]
+        header = next(line for line in output if line.startswith("Date"))
+        first_row = next(line for line in output if "Grocery Market" in line)
+        second_row = next(line for line in output if "Example Payroll" in line)
+        self.assertEqual(header.index("Amount"), first_row.index("125.40 AUD"))
+        self.assertEqual(header.index("Amount"), second_row.index("2,500.00 AUD"))
+        self.assertIn("Created", first_row)
+        self.assertIn("Duplicate", second_row)
 
 
 if __name__ == "__main__":
