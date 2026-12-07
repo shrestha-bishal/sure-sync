@@ -8,3 +8,7 @@ API_URL = os.getenv("API_URL", None)
 API_KEY = os.getenv("API_KEY", None)
 
 DATA_PATH = os.getenv("DATA_PATH", "/app/data")
+CONFIG_PATH = os.getenv(
+    "CONFIG_PATH",
+    os.path.join(os.path.dirname(os.path.dirname(__file__)), "config.yml"),
+)

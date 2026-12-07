@@ -9,6 +9,7 @@ from core.services.transaction_service import truncate_transactions
 from core.clients.api_client import ApiClient
 from core.models.stats import AppStats
 from core.services.account_service import get_accounts
+from core.account_config import account_ref
 from processors.ofx_processor import OFXProcessor
 from parsers.parser import Parser
 from datetime import datetime
@@ -35,13 +36,13 @@ log(f"Failed directory    : {CONSUME_PATH}/failed")
 parser = Parser()
 api_client = ApiClient(base_url=API_URL, api_key=API_KEY)
 
-truncate_transactions()
 init_db()
+truncate_transactions()
 
 # Fetching Sure account information
 log("Fetching Sure account information")
 sure_accounts = api_client.get_accounts()
-sure_account_ids = {a['id'] for a in sure_accounts}
+sure_account_ids = {str(a['id']) for a in sure_accounts}
 log(f"Found {len(sure_accounts)} Sure accounts")
 
 # Retrieve the mapped accounts
@@ -56,13 +57,16 @@ valid_mappings = {}
 invalid_mappings = []
 
 for mapping in account_mappings:
-    key = f"{mapping.bank_id}:{mapping.account_id}"
+    key = account_ref(mapping.bank_id, mapping.account_id)
 
     if mapping.sure_account_id in sure_account_ids:
         valid_mappings[key] = mapping
 
     else:
-        log(f"Mapping for '{key} points to non-existent Sure account ID '{sure_id}''")
+        log(
+            f"Mapping for '{key}' points to non-existent Sure account ID "
+            f"'{mapping.sure_account_id}'"
+        )
         invalid_mappings.append(key)
 
 log(f"{len(valid_mappings)} valid account mappings will be used")

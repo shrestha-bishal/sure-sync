@@ -1,10 +1,10 @@
 from sqlmodel import SQLModel, Field, Session, create_engine
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 class Transaction(SQLModel, table=True):
         id: int | None = Field(default=None, primary_key=True)
-        account_id: int
+        account_ref: str
         date: str
         description: str
         amount: float
@@ -14,5 +14,5 @@ class Transaction(SQLModel, table=True):
         is_duplicate: bool = Field(default=False)
         message: Optional[str] = Field(default=None)
    
-        created_at: datetime = Field(default_factory=datetime.utcnow)
+        created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 

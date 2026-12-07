@@ -1,0 +1,135 @@
+import errno
+import os
+import tempfile
+from contextlib import contextmanager
+
+import yaml
+
+from core.config import CONFIG_PATH
+from core.models.account import Account, account_ref
+
+
+@contextmanager
+def _file_lock(file_obj, exclusive: bool):
+    try:
+        import fcntl
+    except ImportError:
+        import msvcrt
+
+        file_obj.seek(0)
+        lock_mode = msvcrt.LK_LOCK if exclusive else msvcrt.LK_RLCK
+        msvcrt.locking(file_obj.fileno(), lock_mode, 1)
+        try:
+            yield
+        finally:
+            file_obj.seek(0)
+            msvcrt.locking(file_obj.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        lock_mode = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+        fcntl.flock(file_obj.fileno(), lock_mode)
+        try:
+            yield
+        finally:
+            fcntl.flock(file_obj.fileno(), fcntl.LOCK_UN)
+
+
+def _normalize_account(account: Account) -> Account:
+    data = account.model_dump()
+    if not data.get("bank_id"):
+        data["bank_id"] = None
+    return Account.model_validate(data)
+
+
+def load_accounts() -> list[Account]:
+    with open(CONFIG_PATH, "r", encoding="utf-8") as config_file:
+        with _file_lock(config_file, exclusive=False):
+            config_file.seek(0)
+            data = yaml.safe_load(config_file)
+
+    if data is None:
+        return []
+    if not isinstance(data, dict):
+        raise ValueError("Account config must be a YAML object")
+
+    raw_accounts = data.get("accounts")
+    if not isinstance(raw_accounts, list):
+        raise ValueError("Account config must contain an 'accounts' list")
+
+    accounts = []
+    refs = set()
+    for raw_account in raw_accounts:
+        account = _normalize_account(Account.model_validate(raw_account))
+        if not account.sure_account_id:
+            raise ValueError("Each account mapping requires sure_account_id")
+
+        ref = account_ref(account.bank_id, account.account_id)
+        if ref in refs:
+            raise ValueError(f"Duplicate account mapping for '{ref}'")
+        refs.add(ref)
+        accounts.append(account)
+
+    return accounts
+
+
+def save_accounts(accounts: list[Account]) -> None:
+    refs = set()
+    serialized_accounts = []
+    for account in accounts:
+        account = _normalize_account(Account.model_validate(account))
+        ref = account_ref(account.bank_id, account.account_id)
+        if not account.sure_account_id:
+            raise ValueError("Each account mapping requires sure_account_id")
+        if ref in refs:
+            raise ValueError(f"Duplicate account mapping for '{ref}'")
+        refs.add(ref)
+        serialized_accounts.append(account.model_dump())
+    serialized_config = yaml.safe_dump(
+        {"accounts": serialized_accounts},
+        sort_keys=False,
+        allow_unicode=True,
+    )
+
+    config_directory = os.path.dirname(os.path.abspath(CONFIG_PATH))
+    os.makedirs(config_directory, exist_ok=True)
+
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=config_directory,
+            delete=False,
+        ) as temporary_file:
+            temporary_path = temporary_file.name
+            temporary_file.write(serialized_config)
+
+        try:
+            os.replace(temporary_path, CONFIG_PATH)
+            temporary_path = None
+        except OSError as error:
+            if error.errno not in {
+                errno.EBUSY,
+                errno.EXDEV,
+                errno.EACCES,
+                errno.EPERM,
+            }:
+                raise
+
+            with open(CONFIG_PATH, "r+", encoding="utf-8") as config_file:
+                with _file_lock(config_file, exclusive=True):
+                    config_file.seek(0)
+                    config_file.write(serialized_config)
+                    config_file.truncate()
+                    config_file.flush()
+                    os.fsync(config_file.fileno())
+
+    finally:
+        if temporary_path and os.path.exists(temporary_path):
+            os.unlink(temporary_path)
+
+
+def config_is_initialized() -> bool:
+    if not os.path.isfile(CONFIG_PATH):
+        return False
+    with open(CONFIG_PATH, "r", encoding="utf-8") as config_file:
+        return bool(config_file.read().strip())

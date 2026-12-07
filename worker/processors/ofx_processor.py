@@ -1,7 +1,8 @@
 import os
 from core.helpers.logger import log
 from core.services.transaction_service import create_transaction
-from core.services.account_service import upsert_account_sync
+from core.services.account_service import get_accounts, upsert_account_sync
+from core.account_config import account_ref
 from core.models.transaction import Transaction
 from core.helpers.file import move, archive_file
 from core.config import PROCESSED_DIR, FAILED_DIR, DATA_PATH
@@ -28,6 +29,7 @@ class OFXProcessor:
 
         # Processing the data
         try:
+            self.valid_mappings = self._load_valid_mappings()
             parsed_data = self.parser.parse(file_path)
             log(f"Parsed data from {file_name}")
 
@@ -40,7 +42,7 @@ class OFXProcessor:
                 bank_id = data.get("bank_id")
                 account_id = data.get("account_id")
 
-                key = f"{bank_id}:{account_id}"
+                key = account_ref(bank_id, account_id)
                 mapping = self.valid_mappings.get(key)
 
                 if not mapping:
@@ -84,8 +86,8 @@ class OFXProcessor:
                     data=data)
 
                 result = self.api_client.create_transaction(transaction=transaction)
-                create_transaction(mapping.id, transaction, result)
-                upsert_account_sync(mapping.id) 
+                create_transaction(mapping.account_ref, transaction, result)
+                upsert_account_sync(mapping.account_ref)
 
             move(
                 file_path,
@@ -128,3 +130,20 @@ class OFXProcessor:
             )
 
             self.stats.on_failure(file_name, e, os.path.join(DATA_PATH, "stats.json"))
+
+    def _load_valid_mappings(self):
+        sure_account_ids = {
+            str(account["id"])
+            for account in self.api_client.get_accounts()
+        }
+        mappings = {}
+        for mapping in get_accounts():
+            ref = account_ref(mapping.bank_id, mapping.account_id)
+            if mapping.sure_account_id in sure_account_ids:
+                mappings[ref] = mapping
+            else:
+                log(
+                    f"Mapping for '{ref}' points to non-existent Sure account ID "
+                    f"'{mapping.sure_account_id}'"
+                )
+        return mappings
