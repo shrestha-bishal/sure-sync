@@ -34,7 +34,7 @@ The current release includes a web dashboard for live status, processing statist
 
 ## Deployment Modes
 ### Native CLI
-The native CLI runs the worker and optional dashboard without Docker. Install it from a source checkout with `pipx`:
+The native CLI runs the worker and optional dashboard without Docker. You can install it from a source checkout with `pipx`:
 
 ```bash
 pipx install .
@@ -44,7 +44,22 @@ sure-sync accounts list
 sure-sync worker watch
 ```
 
-`sure-sync config init` creates a shared configuration, environment, data, and OFX watch location. The CLI, worker, and web dashboard use those same files. The native CLI defaults to `http://localhost:3000/api/v1/` when Sure is running on the same machine; change it during setup if your Sure API uses HTTPS or is hosted elsewhere. The Docker `.env` example uses `host.docker.internal` for container-to-host access.
+Versioned releases also include standalone executables for macOS, Linux, and Windows. Download the archive matching your operating system and CPU architecture from [GitHub Releases](https://github.com/shrestha-bishal/sure-sync/releases), then extract it. On macOS or Linux, run the executable from the extracted folder with `./sure-sync`; on Windows, run `sure-sync.exe`. These binaries are not installed on your shell's `PATH`.
+
+The macOS executable is not signed or notarised, so Gatekeeper may block its first launch. Only proceed if you downloaded it from the official releases and verified its SHA-256 checksum. After trying to run it, use **System Settings → Privacy & Security → Open Anyway** to allow it, then run it again in Terminal. For example:
+
+```bash
+shasum -a 256 -c sure-sync-v4.1.0-macos-arm64.tar.gz.sha256
+mkdir sure-sync-v4.1.0-macos-arm64
+tar -xzf sure-sync-v4.1.0-macos-arm64.tar.gz -C sure-sync-v4.1.0-macos-arm64
+cd sure-sync-v4.1.0-macos-arm64
+./sure-sync --help
+./sure-sync config init
+```
+
+Replace `macos-arm64` with `macos-x86_64` if that matches your Mac, and replace `v4.1.0` with the release tag. Download the archive and its `.sha256` file into the same folder before verifying.
+
+`sure-sync config init` creates a shared configuration, environment, data, and OFX watch location. It shows the paths and asks for confirmation before creating missing files and folders; existing `config.yml` and `.env` files at those paths are preserved. The CLI, worker, and web dashboard use those same files. The native CLI defaults to `http://localhost:3000/api/v1/` when Sure is running on the same machine; change it during setup if your Sure API uses HTTPS or is hosted elsewhere. The Docker `.env` example uses `host.docker.internal` for container-to-host access.
 
 Run `sure-sync worker process` to process pending files and exit, or `sure-sync worker watch` to keep watching. Start the optional dashboard separately with `sure-sync web`.
 
