@@ -122,6 +122,16 @@ accounts:
 
 The web dashboard remains available when Sure is offline or not configured. In that case it displays configured Sure IDs and allows manual ID entry; the worker still needs Sure API access to create transactions.
 
+### Upgrading from v3 to v4
+
+Version 4 changes the account-mapping storage format and the database schema. Before upgrading, stop the services and back up both `config.yml` and the entire `data/` directory.
+
+On startup, v4 migrates account mappings from the v3 SQLite `account` table into `config.yml`, then removes that table. It also migrates account-history references to the `bank_id:account_id` format; a null bank ID becomes `:account_id`. The web UI and worker then use the same YAML configuration.
+
+If `config.yml` already contains a mapping for a source account, that entry takes precedence. If the old database contains conflicting mappings for the same source account and no explicit mapping exists in `config.yml`, startup stops before removing the old account table. Add the intended mapping to `config.yml` and restart. Missing legacy account records are retained in history as `legacy-account-id:<id>`.
+
+The v4 database schema is not compatible with v3. To roll back, stop the services and restore both backups before running v3.
+
 - Start the service
 > Make sure the ~~Maybe~~ Sure is running before composing.
 ```bash
