@@ -1,0 +1,144 @@
+import unittest
+from unittest.mock import Mock, patch
+
+from core.clients.transactions_client import TransactionsClient
+from core.helpers.logger import mask_account_ref, mask_identifier
+from core.models.account import Account
+from core.models.transaction import Transaction
+from worker.processors.ofx_processor import OFXProcessor
+
+
+class LoggingPrivacyTests(unittest.TestCase):
+    def setUp(self):
+        self.transaction = Transaction(
+            account_id="sure-account-987654",
+            date="2026-12-07",
+            amount=84.12,
+            name="Sensitive Merchant",
+            currency="AUD",
+            nature="expense",
+        )
+        self.base = Mock()
+        self.base.post.return_value = {
+            "transaction": {"notes": "Sensitive API response"}
+        }
+        self.client = TransactionsClient(self.base)
+
+    def test_source_reference_masks_both_ids_and_null_bank_id(self):
+        self.assertEqual(
+            mask_account_ref("bank-123456", "source-987654"),
+            "xxx3456:xxx7654",
+        )
+        self.assertEqual(
+            mask_account_ref(None, "source-987654"),
+            ":xxx7654",
+        )
+        self.assertEqual(mask_identifier("42"), "xxx")
+
+    def test_transaction_details_are_omitted_by_default(self):
+        with (
+            patch(
+                "core.clients.transactions_client.LOG_TRANSACTION_DETAILS",
+                False,
+            ),
+            patch.object(self.client, "exists", return_value=False),
+            patch("core.clients.transactions_client.log") as log_mock,
+        ):
+            self.client.create(self.transaction)
+
+        output = " ".join(call.args[0] for call in log_mock.call_args_list)
+        self.assertIn("[CREATE] Creating transaction", output)
+        self.assertIn("Transaction created", output)
+        self.assertNotIn("sure-account-987654", output)
+        self.assertNotIn("Sensitive Merchant", output)
+        self.assertNotIn("84.12", output)
+        self.assertNotIn("Sensitive API response", output)
+
+    def test_opted_in_transaction_details_still_mask_account_id(self):
+        with (
+            patch(
+                "core.clients.transactions_client.LOG_TRANSACTION_DETAILS",
+                True,
+            ),
+            patch.object(self.client, "exists", return_value=False),
+            patch("core.clients.transactions_client.log") as log_mock,
+        ):
+            self.client.create(self.transaction)
+
+        output = " ".join(call.args[0] for call in log_mock.call_args_list)
+        self.assertIn("xxx7654", output)
+        self.assertIn("Sensitive Merchant", output)
+        self.assertIn("84.12 AUD", output)
+        self.assertNotIn("sure-account-987654", output)
+        self.assertNotIn("Sensitive API response", output)
+
+    def test_unmapped_source_reference_is_masked_in_worker_logs(self):
+        parser = Mock()
+        parser.parse.return_value = [
+            {
+                "bank_id": "bank-123456",
+                "account_id": "source-987654",
+                "date": "2026-12-07",
+            }
+        ]
+        stats = Mock()
+        processor = OFXProcessor(
+            parser=parser,
+            api_client=Mock(),
+            valid_mappings={},
+            stats=stats,
+        )
+
+        with (
+            patch.object(processor, "_load_valid_mappings", return_value={}),
+            patch("worker.processors.ofx_processor.log") as log_mock,
+            patch("worker.processors.ofx_processor.move"),
+            patch(
+                "worker.processors.ofx_processor.archive_file",
+                return_value="failed.ofx",
+            ),
+        ):
+            processor.process("statement.ofx")
+
+        output = " ".join(call.args[0] for call in log_mock.call_args_list)
+        self.assertIn("xxx3456:xxx7654", output)
+        self.assertNotIn("bank-123456", output)
+        self.assertNotIn("source-987654", output)
+        failure = stats.on_failure.call_args.args[1]
+        self.assertIn("xxx3456:xxx7654", str(failure))
+
+    def test_invalid_mapping_logs_mask_source_and_sure_ids(self):
+        account = Account(
+            sure_account_id="sure-account-111222",
+            bank_name="Example Bank",
+            account_id="source-987654",
+            account_name="Everyday",
+            bank_id="bank-123456",
+        )
+        processor = OFXProcessor(
+            parser=Mock(),
+            api_client=Mock(),
+            valid_mappings={},
+            stats=Mock(),
+        )
+        processor.api_client.get_accounts.return_value = []
+
+        with (
+            patch(
+                "worker.processors.ofx_processor.get_accounts",
+                return_value=[account],
+            ),
+            patch("worker.processors.ofx_processor.log") as log_mock,
+        ):
+            processor._load_valid_mappings()
+
+        output = " ".join(call.args[0] for call in log_mock.call_args_list)
+        self.assertIn("xxx3456:xxx7654", output)
+        self.assertIn("xxx1222", output)
+        self.assertNotIn("bank-123456", output)
+        self.assertNotIn("source-987654", output)
+        self.assertNotIn("sure-account-111222", output)
+
+
+if __name__ == "__main__":
+    unittest.main()

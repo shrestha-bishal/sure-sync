@@ -1,5 +1,5 @@
 import os
-from core.helpers.logger import log
+from core.helpers.logger import log, mask_account_ref, mask_identifier
 from core.services.transaction_service import create_transaction
 from core.services.account_service import get_accounts, upsert_account_sync
 from core.account_config import account_ref
@@ -46,8 +46,9 @@ class OFXProcessor:
                 mapping = self.valid_mappings.get(key)
 
                 if not mapping:
-                    log(f"Account {key} not mapped. Skipping.")
-                    raise ValueError(f"Account {key} is not mapped")
+                    masked_key = mask_account_ref(bank_id, account_id)
+                    log(f"Account {masked_key} not mapped. Skipping.")
+                    raise ValueError(f"Account {masked_key} is not mapped")
 
 
                 mapped_transactions.append({
@@ -104,7 +105,7 @@ class OFXProcessor:
             self.stats.on_success(file_name, os.path.join(DATA_PATH, "stats.json"))
 
         except ValueError as e:
-            log(f"Unsupported file {file_name}: {e}")
+            log(f"Unsupported file {file_name}: {type(e).__name__}")
             move(
                 file_path,
                 archive_file(
@@ -118,7 +119,7 @@ class OFXProcessor:
             self.stats.on_failure(file_name, e, os.path.join(DATA_PATH, "stats.json"))
 
         except Exception as e:
-            log(f"Error processing {file_name}: {e}")
+            log(f"Error processing {file_name}: {type(e).__name__}")
             move(
                 file_path,
                 archive_file(
@@ -143,7 +144,9 @@ class OFXProcessor:
                 mappings[ref] = mapping
             else:
                 log(
-                    f"Mapping for '{ref}' points to non-existent Sure account ID "
-                    f"'{mapping.sure_account_id}'"
+                    f"Mapping for "
+                    f"'{mask_account_ref(mapping.bank_id, mapping.account_id)}' "
+                    f"points to non-existent Sure account ID "
+                    f"'{mask_identifier(mapping.sure_account_id)}'"
                 )
         return mappings

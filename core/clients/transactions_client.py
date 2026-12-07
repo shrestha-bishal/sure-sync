@@ -1,11 +1,26 @@
-from core.helpers.logger import log
 import re
+from core.config import LOG_TRANSACTION_DETAILS
+from core.helpers.logger import log, mask_identifier
 from core.models.transaction import Transaction
 from core.models.creation_result import CreationResult
 
 class TransactionsClient:
     def __init__(self, base_client):
         self.base = base_client
+
+    def _log_transaction(self, message, transaction):
+        if not LOG_TRANSACTION_DETAILS:
+            log(message)
+            return
+
+        log(
+            f"{message} | "
+            f"Account: {mask_identifier(transaction.account_id)} | "
+            f"Date: {transaction.date} | "
+            f"Amount: {transaction.amount:.2f} {transaction.currency} | "
+            f"Name: {transaction.name} | "
+            f"Nature: {transaction.nature}"
+        )
 
     def list(self, params=None):
         return self.base.get("/transactions", params=params)
@@ -115,34 +130,24 @@ class TransactionsClient:
     def create(self, transaction: Transaction) -> CreationResult:
         required = [transaction.account_id, transaction.date, transaction.amount, transaction.name]
         if not all(required):
-            log(f"[ERROR] Missing required transaction fields: {required}")
+            self._log_transaction(
+                "[ERROR] Missing required transaction fields",
+                transaction,
+            )
             return CreationResult(is_successful=False, is_duplicate=False, message="Missing required transaction fields"), 
             #raise ValueError("Missing required transaction fields")
         
         # checking if the transaction exists
         if self.exists(transaction):
-            log(
-                f"[DUPLICATE] Transaction skipped | "
-                f"Account: {transaction.account_id} | "
-                f"Date: {transaction.date} | "
-                f"Amount: {transaction.amount:.2f} {transaction.currency} | "
-                f"Name: {transaction.name} | "
-                f"Nature: {transaction.nature}"
+            self._log_transaction(
+                "[DUPLICATE] Transaction skipped",
+                transaction,
             )
 
             return CreationResult(is_successful=True, is_duplicate=True, message="Duplicate transaction")
 
         payload = {"transaction": transaction.to_json()}
-        log(
-            f"[CREATE] Creating transaction | "
-            f"Account: {transaction.account_id} | "
-            f"Date: {transaction.date} | "
-            f"Amount: {transaction.amount:.2f} {transaction.currency} | "
-            f"Name: {transaction.name} | "
-            f"Nature: {transaction.nature}"
-        )
-
-        response = self.base.post("/transactions", json=payload)
-        log(f"Transaction created: {response}")
-        #return response.get("transaction", response)
+        self._log_transaction("[CREATE] Creating transaction", transaction)
+        self.base.post("/transactions", json=payload)
+        log("Transaction created")
         return CreationResult(is_successful=True, is_duplicate=False, message="Transaction created successfully")
