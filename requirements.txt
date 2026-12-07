@@ -6,3 +6,5 @@ uvicorn
 sqlmodel
 jinja2
 watchdog
+platformdirs
+python-dotenv

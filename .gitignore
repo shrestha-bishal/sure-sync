@@ -4,3 +4,8 @@ __pycache__/
 data/
 config.yml
 consume/
+build/
+dist/
+release-assets/
+*.egg-info/
+*.spec

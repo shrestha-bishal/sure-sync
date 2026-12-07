@@ -10,10 +10,12 @@ services:
       - CONSUME_PATH=/app/consume
       - PROCESSED_DIR=/app/consume/processed
       - FAILED_DIR=/app/consume/failed
+      - DATA_PATH=/app/data
+      - CONFIG_PATH=/app/config.yml
     volumes:
       - "${CONSUME_PATH}:/app/consume"
       - "${DATA_PATH}:/app/data"
-      - "./config.yml:/app/config.yml"
+      - "${CONFIG_PATH:-./config.yml}:/app/config.yml"
     restart: unless-stopped
   
   web:
@@ -23,11 +25,14 @@ services:
     container_name: sure-sync-web
     env_file:
       - .env
+    environment:
+      - DATA_PATH=/app/data
+      - CONFIG_PATH=/app/config.yml
     ports:
       - "${WEB_BIND_ADDRESS:-127.0.0.1}:9000:8000"
     volumes:
       - "${DATA_PATH}:/app/data"
-      - "./config.yml:/app/config.yml"
+      - "${CONFIG_PATH:-./config.yml}:/app/config.yml"
     restart: unless-stopped
     depends_on:
       - worker
