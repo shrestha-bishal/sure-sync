@@ -1,15 +1,20 @@
-from sqlmodel import SQLModel, Field, Session, create_engine
-from datetime import datetime
-from typing import Optional
+from sqlmodel import Field, SQLModel
 
-class Account(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    sure_account_id: str
+
+def account_ref(bank_id: str | None, account_id: str) -> str:
+    if not account_id:
+        raise ValueError("account_id must not be empty")
+    return f"{bank_id or ''}:{account_id}"
+
+
+class Account(SQLModel):
+    sure_account_id: str = Field(min_length=1)
     bank_name: str
-    account_id: str
+    account_id: str = Field(min_length=1)
     account_name: str
+    bank_id: str | None = None
+    notes: str | None = None
 
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
-    bank_id: Optional[str] = Field(default=None)
-    notes: Optional[str] = Field(default=None)
+    @property
+    def account_ref(self) -> str:
+        return account_ref(self.bank_id, self.account_id)

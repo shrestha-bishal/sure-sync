@@ -1,14 +1,30 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from core.models.stats import AppStats
 from core.models.account import Account
-from core.services.account_service import get_accounts as get_all_accounts, create_account, update_account, delete_account, get_account_by_id, get_account_sync as get_all_account_sync
+from core.account_config import account_ref as make_account_ref
+from core.services.account_service import (
+    DuplicateAccountMapping,
+    create_account,
+    delete_account,
+    get_account_by_ref,
+    get_accounts as get_all_accounts,
+    get_account_sync as get_all_account_sync,
+    update_account,
+)
 from core.services.transaction_service import get_all_transactions
-from datetime import datetime
 from typing import Optional
 
 router = APIRouter(prefix="/api")
 
 DATA_PATH = "/app/data"
+
+
+def _account_response(account: Account) -> dict:
+    return {
+        **account.model_dump(),
+        "account_ref": make_account_ref(account.bank_id, account.account_id),
+    }
+
 
 @router.get('/stats')
 async def stats():
@@ -16,29 +32,39 @@ async def stats():
 
 @router.post("/accounts")
 async def create_accounts(account: Account):
-    success = create_account(account)
-    return {"account": account, "success": success}
+    try:
+        create_account(account)
+    except DuplicateAccountMapping as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"account": _account_response(account), "success": True}
 
 @router.get("/accounts")
 async def get_accounts():
-    return get_all_accounts()
+    return [_account_response(account) for account in get_all_accounts()]
 
-@router.get("/accounts/{account_id}")
-async def get_account(account_id: int):
-    account = get_account_by_id(account_id)
-    if account:
-        return account
-    return {"error": "Account not found"}
+@router.get("/accounts/{account_ref}")
+async def get_account(account_ref: str):
+    account = get_account_by_ref(account_ref)
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    return _account_response(account)
 
-@router.put("/accounts/{account_id}")
-async def edit_account(account_id: int, account: Account):
-    success = update_account(account_id, account)
-    return {"success": success}
+@router.put("/accounts/{account_ref}")
+async def edit_account(account_ref: str, account: Account):
+    try:
+        success = update_account(account_ref, account)
+    except DuplicateAccountMapping as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    if not success:
+        raise HTTPException(status_code=404, detail="Account not found")
+    return {"success": True}
 
-@router.delete("/accounts/{account_id}")
-async def remove_account(account_id: int):
-    success = delete_account(account_id)
-    return {"success": success}
+@router.delete("/accounts/{account_ref}")
+async def remove_account(account_ref: str):
+    success = delete_account(account_ref)
+    if not success:
+        raise HTTPException(status_code=404, detail="Account not found")
+    return {"success": True}
 
 @router.get("/transactions")
 async def get_transactions(start_date: Optional[str] = None, end_date: Optional[str] = None):

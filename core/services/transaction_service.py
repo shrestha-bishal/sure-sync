@@ -6,10 +6,10 @@ from core.models.transaction import Transaction
 from typing import Optional
 from datetime import datetime
 
-def create_transaction(account_id: int, transaction: Transaction, result: CreationResult) -> bool:
+def create_transaction(account_ref: str, transaction: Transaction, result: CreationResult) -> bool:
     with Session(engine) as session:
         transaction_db = TransactionDb(
-            account_id=account_id,
+            account_ref=account_ref,
             date=transaction.date,
             description=transaction.description,
             amount=float(transaction.amount),

@@ -1,5 +1,5 @@
 const pollingInterval = 3000
-let editingAccountId = null;
+let editingAccountRef = null;
 
 async function updateStats() {
     try {
@@ -121,7 +121,7 @@ async function loadTransactions(shouldAnimate) {
                 <td>${tx.date}</td>
                 <td>${tx.description}</td>
                 <td>${amount}</td>
-                <td>${mapped_accounts.find(a => a.id === tx.account_id)?.name || 'Unknown'}</td>
+                <td>${mapped_accounts.find(a => a.account_ref === tx.account_ref)?.name || 'Unknown'}</td>
                 <td class="status ${iconStatus}" title="${tx.message || ''}">
                     <i class="fa-solid ${icon}"></i>
                 </td>
@@ -159,11 +159,11 @@ async function saveAccount() {
 
     const data = Object.fromEntries(formData.entries());
 
-    const isEditing = editingAccountId !== null;
+    const isEditing = editingAccountRef !== null;
 
     const response = await fetch(
         isEditing
-            ? `/api/accounts/${editingAccountId}`
+            ? `/api/accounts/${encodeURIComponent(editingAccountRef)}`
             : '/api/accounts',
         {
             method: isEditing ? 'PUT' : 'POST',
@@ -178,16 +178,28 @@ async function saveAccount() {
         closeModal();
         location.reload();
     } else {
-        alert(
-            isEditing
-                ? "Failed to update account."
-                : "Failed to save account."
-        );
+        alert(await responseErrorMessage(response, isEditing
+            ? "Failed to update account."
+            : "Failed to save account."));
+    }
+}
+
+async function responseErrorMessage(response, fallback) {
+    const body = await response.text();
+    try {
+        const error = JSON.parse(body);
+        return error.detail || fallback;
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        return body.trim().slice(0, 300) || fallback;
     }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    updateStats();
+    if (document.getElementById('files-processed')) {
+        updateStats();
+    }
+
     document.querySelectorAll('[data-upload-filter]').forEach(button => {
         button.addEventListener('click', () => {
             const selectedFilter = button.dataset.uploadFilter;
@@ -197,20 +209,45 @@ document.addEventListener('DOMContentLoaded', () => {
             applyUploadFilter();
         });
     });
-    document.getElementById('uploads-clear-filter').addEventListener('click', () => {
-        activeUploadFilter = 'all';
-        applyUploadFilter();
-    });
-    populateSureAccountNames();
-    loadTransactions(false);
-    loadAccountSync();
 
-    setInterval(() => loadTransactions(true), pollingInterval);
-    setInterval(loadAccountSync, pollingInterval);
+    const clearFilter = document.getElementById('uploads-clear-filter');
+    if (clearFilter) {
+        clearFilter.addEventListener('click', () => {
+            activeUploadFilter = 'all';
+            applyUploadFilter();
+        });
+    }
+
+    if (document.getElementById('uploads-tbody')) {
+        populateSureAccountNames();
+        loadTransactions(false);
+        setInterval(() => loadTransactions(true), pollingInterval);
+    }
+
+    if (document.querySelector('.sure-account-name')) {
+        populateSureAccountNames();
+    }
+
+    if (document.querySelector('[data-account-ref]')) {
+        loadAccountSync();
+        setInterval(loadAccountSync, pollingInterval);
+    }
+
+    document.querySelectorAll('[data-edit-account]').forEach(button => {
+        button.addEventListener('click', () => {
+            editAccount(button.dataset.editAccount);
+        });
+    });
+
+    document.querySelectorAll('[data-delete-account]').forEach(button => {
+        button.addEventListener('click', () => {
+            deleteAccount(button.dataset.deleteAccount);
+        });
+    });
 });
 
 function openModal() {
-    editingAccountId = null;
+    editingAccountRef = null;
     document.getElementById("modal").style.display = "flex";
     document.querySelector(".modal-header").innerText = "Add Account";
     document.getElementById("accountForm").reset();
@@ -224,26 +261,15 @@ function closeModal() {
 async function deleteAccount(id) {
     if (!confirm("Are you sure you want to delete this account?")) return;
 
-    const response = await fetch(`/api/accounts/${id}`, {
+    const response = await fetch(`/api/accounts/${encodeURIComponent(id)}`, {
         method: 'DELETE'
     });
 
     if (response.ok) {
-        location.reload(); // Refresh the page to remove the row
+        location.reload();
     } else {
-        alert("Failed to delete account.");
+        alert(await responseErrorMessage(response, "Failed to delete account."));
     }
-}
-
-// Delete with animation
-function deleteRow(btn) {
-    const row = btn.closest(".account-row");
-
-    row.classList.add("deleting");
-
-    setTimeout(() => {
-        row.remove();
-    }, 250);
 }
 
 // click outside modal closes it
@@ -255,7 +281,7 @@ if(modal) {
 }
 
 async function editAccount(id) {
-    const response = await fetch(`/api/accounts/${id}`);
+    const response = await fetch(`/api/accounts/${encodeURIComponent(id)}`);
 
     if (!response.ok) {
         alert("Failed to load account.");
@@ -264,7 +290,7 @@ async function editAccount(id) {
 
     const account = await response.json();
 
-    editingAccountId = id;
+    editingAccountRef = id;
 
     const form = document.getElementById("accountForm");
     populateSureAccounts(account.sure_account_id);
@@ -279,9 +305,17 @@ async function editAccount(id) {
 }
 
 function populateSureAccounts(selectedId = null) {
-    const select = document.querySelector('[name="sure_account_id"]');
+    const control = document.querySelector('[name="sure_account_id"]');
+    if (!control) return;
 
-    select.innerHTML = `
+    if (control.tagName !== "SELECT") {
+        if (selectedId !== null) {
+            control.value = String(selectedId);
+        }
+        return;
+    }
+
+    control.innerHTML = `
         <option value="" disabled selected hidden>
             Mapped Sure Account
         </option>
@@ -299,12 +333,12 @@ function populateSureAccounts(selectedId = null) {
                 `${account.name} (${account.currency}) ` +
                 `[${account.classification}/${account.account_type}]`;
 
-            select.appendChild(option);
+            control.appendChild(option);
         }
     });
 
     if (selectedId) {
-        select.value = String(selectedId);
+        control.value = String(selectedId);
     }
 }
 
@@ -319,7 +353,7 @@ async function loadAccountSync() {
         const data = await res.json();
 
         syncMap = Object.fromEntries(
-            data.map(a => [String(a.account_id), a.last_synced_at])
+            data.map(a => [String(a.account_ref), a.last_synced_at])
         );
 
         renderSyncTimes();
@@ -341,8 +375,6 @@ function populateSureAccountNames() {
             if (account) {
                 el.textContent =
                     `${account.name} (${account.currency})`;
-            } else {
-                el.remove();
             }
         });
 }
@@ -350,7 +382,8 @@ function populateSureAccountNames() {
 function parseUTC(utcString) {
     if (!utcString) return null;
     const cleaned = utcString.replace(/\.(\d{3})\d+/, '.$1');
-    return new Date(cleaned + "Z");
+    const hasTimezone = /(?:Z|[+-]\d{2}:\d{2})$/.test(cleaned);
+    return new Date(hasTimezone ? cleaned : cleaned + "Z");
 }
 
 function formatLastSync(utcString) {
@@ -390,9 +423,9 @@ function formatLastSync(utcString) {
 }
 
 function renderSyncTimes() {
-    document.querySelectorAll("[data-account-id]").forEach(el => {
-        const id = String(el.dataset.accountId);
-        const utc = syncMap[id];
+    document.querySelectorAll("[data-account-ref]").forEach(el => {
+        const ref = String(el.dataset.accountRef);
+        const utc = syncMap[ref];
 
         el.textContent = formatLastSync(utc);
     });

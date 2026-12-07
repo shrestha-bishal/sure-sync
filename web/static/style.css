@@ -13,6 +13,16 @@ body {
     -moz-osx-font-smoothing: grayscale;
 }
 
+.api-warning {
+    margin-bottom: 18px;
+    padding: 12px 16px;
+    border: 1px solid #f59e0b;
+    border-radius: 12px;
+    background: #fffbeb;
+    color: #92400e;
+    font-size: 13px;
+}
+
 /* Layout */
 .grid {
     display: grid;

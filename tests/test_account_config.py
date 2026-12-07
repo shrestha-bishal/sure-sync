@@ -1,0 +1,246 @@
+import asyncio
+import errno
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fastapi import HTTPException
+from requests.exceptions import ConnectionError
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.pool import StaticPool
+from starlette.requests import Request
+
+from core import account_config, db
+from core.models.account import Account
+from core.services import account_service
+from web.routes import api as account_api
+
+
+class AccountConfigTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.config_path = os.path.join(self.temp_dir.name, "config.yml")
+        self.config_patch = patch.object(account_config, "CONFIG_PATH", self.config_path)
+        self.config_patch.start()
+        self.addCleanup(self.config_patch.stop)
+        account_config.save_accounts([])
+
+    def test_null_bank_id_uses_empty_prefix_and_round_trips(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            bank_id="",
+        )
+
+        account_config.save_accounts([account])
+
+        loaded = account_config.load_accounts()
+        self.assertEqual(account_config.account_ref(None, "123456789"), ":123456789")
+        self.assertIsNone(loaded[0].bank_id)
+        self.assertEqual(loaded[0].account_ref, ":123456789")
+
+    def test_save_falls_back_when_replacing_a_mounted_config_file(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            bank_id=None,
+        )
+
+        with patch.object(
+            account_config.os,
+            "replace",
+            side_effect=OSError(errno.EBUSY, "device or resource busy"),
+        ):
+            account_config.save_accounts([account])
+
+        self.assertEqual(account_config.load_accounts(), [account])
+        self.assertEqual(os.listdir(self.temp_dir.name), ["config.yml"])
+
+    def test_account_mapping_crud_uses_source_account_ref(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            bank_id=None,
+        )
+
+        account_service.create_account(account)
+        self.assertEqual(
+            account_service.get_account_by_ref(":123456789"),
+            account,
+        )
+
+        updated = account.model_copy(update={"account_name": "Savings"})
+        self.assertTrue(account_service.update_account(":123456789", updated))
+        self.assertEqual(account_service.get_accounts()[0].account_name, "Savings")
+        self.assertTrue(account_service.delete_account(":123456789"))
+        self.assertEqual(account_service.get_accounts(), [])
+
+    def test_duplicate_source_account_ref_is_rejected(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            bank_id=None,
+        )
+        account_service.create_account(account)
+
+        with self.assertRaises(account_service.DuplicateAccountMapping):
+            account_service.create_account(
+                account.model_copy(update={"sure_account_id": "43"})
+            )
+
+    def test_account_api_routes_use_derived_reference(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            bank_id=None,
+        )
+
+        created = asyncio.run(account_api.create_accounts(account))
+        self.assertEqual(created["account"]["account_ref"], ":123456789")
+
+        loaded = asyncio.run(account_api.get_account(":123456789"))
+        self.assertEqual(loaded["sure_account_id"], "42")
+
+        updated = account.model_copy(update={"sure_account_id": "43"})
+        self.assertTrue(
+            asyncio.run(account_api.edit_account(":123456789", updated))["success"]
+        )
+
+        self.assertTrue(
+            asyncio.run(account_api.remove_account(":123456789"))["success"]
+        )
+        with self.assertRaises(HTTPException) as error:
+            asyncio.run(account_api.get_account(":123456789"))
+        self.assertEqual(error.exception.status_code, 404)
+
+    def test_web_can_load_without_sure_api(self):
+        from unittest.mock import Mock
+
+        from web import app as web_app
+
+        with patch.object(web_app, "api_client", None):
+            accounts, error = web_app._fetch_sure_accounts()
+        self.assertEqual(accounts, [])
+        self.assertIn("not configured", error)
+
+        unavailable_client = Mock()
+        unavailable_client.get_accounts.side_effect = ConnectionError(
+            "connection refused"
+        )
+        with patch.object(web_app, "api_client", unavailable_client):
+            accounts, error = web_app._fetch_sure_accounts()
+        self.assertEqual(accounts, [])
+        self.assertIn("connection refused", error)
+
+    def test_dashboard_and_mapping_editor_render_without_sure(self):
+        from web import app as web_app
+
+        request = Request({
+            "type": "http",
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": "/",
+            "raw_path": b"/",
+            "query_string": b"",
+            "headers": [],
+            "server": ("testserver", 80),
+            "client": ("testclient", 123),
+        })
+
+        with patch.object(web_app, "api_client", None):
+            dashboard = web_app.home(request)
+            settings = web_app.accounts(request)
+
+        self.assertIn("Sure API is not configured", dashboard.body.decode())
+        self.assertIn('name="sure_account_id"', settings.body.decode())
+        self.assertIn('type="text"', settings.body.decode())
+
+    def test_legacy_account_table_is_exported_and_removed(self):
+        test_engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        self.addCleanup(test_engine.dispose)
+        with test_engine.begin() as connection:
+            connection.execute(text(
+                'CREATE TABLE "account" ('
+                "id INTEGER PRIMARY KEY, sure_account_id VARCHAR NOT NULL, "
+                "bank_name VARCHAR NOT NULL, account_id VARCHAR NOT NULL, "
+                "account_name VARCHAR NOT NULL, created_at DATETIME, "
+                "updated_at DATETIME, bank_id VARCHAR, notes VARCHAR)"
+            ))
+            connection.execute(text(
+                'CREATE TABLE "accountsync" ('
+                "id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, "
+                "last_synced_at DATETIME NOT NULL, created_at DATETIME NOT NULL)"
+            ))
+            connection.execute(text(
+                'CREATE TABLE "transaction" ('
+                "id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, "
+                "date VARCHAR NOT NULL, description VARCHAR NOT NULL, "
+                "amount FLOAT NOT NULL, currency VARCHAR NOT NULL, "
+                "nature VARCHAR NOT NULL, is_successful BOOLEAN NOT NULL, "
+                "is_duplicate BOOLEAN NOT NULL, message VARCHAR, created_at DATETIME)"
+            ))
+            connection.execute(text(
+                'INSERT INTO "account" VALUES '
+                "(7, '42', 'Example Bank', '123456789', 'Everyday', "
+                "'2024-01-01 00:00:00', '2024-01-01 00:00:00', NULL, NULL)"
+            ))
+            connection.execute(text(
+                'INSERT INTO "accountsync" VALUES '
+                "(1, 7, '2024-01-02 00:00:00', '2024-01-01 00:00:00')"
+            ))
+            connection.execute(text(
+                'INSERT INTO "transaction" VALUES '
+                "(2, 7, '2024-01-01', 'Coffee', 4.5, 'AUD', 'expense', "
+                "1, 0, NULL, '2024-01-02 00:00:00')"
+            ))
+
+        with (
+            patch.object(db, "engine", test_engine),
+            patch.object(
+                db,
+                "DB_PATH",
+                os.path.join(self.temp_dir.name, "test.db"),
+            ),
+        ):
+            db.init_db()
+
+        tables = set(inspect(test_engine).get_table_names())
+        self.assertNotIn("account", tables)
+        with test_engine.connect() as connection:
+            sync = connection.execute(
+                text(
+                    'SELECT account_ref, last_synced_at FROM "accountsync"'
+                )
+            ).one()
+            transaction = connection.execute(
+                text(
+                    'SELECT account_ref, description, amount FROM "transaction"'
+                )
+            ).one()
+        self.assertEqual(sync.account_ref, ":123456789")
+        self.assertTrue(str(sync.last_synced_at).startswith("2024-01-02"))
+        self.assertEqual(transaction.account_ref, ":123456789")
+        self.assertEqual(transaction.description, "Coffee")
+        self.assertEqual(transaction.amount, 4.5)
+        self.assertEqual(account_config.load_accounts()[0].sure_account_id, "42")
+
+
+if __name__ == "__main__":
+    unittest.main()

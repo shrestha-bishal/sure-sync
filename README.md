@@ -9,7 +9,7 @@ The current release includes a web dashboard for live status, processing statist
 
 ## Key Workflow:
 - Consume OFX files – Reads exported bank statements from a local consume folder for processing.
-- Account mapping – Maps bank accounts to Sure accounts using ~~a user-defined YAML configuration (<v2.0.0)~~ dashboard.
+- Account mapping – Maps bank accounts to Sure accounts in `config.yml`; the optional dashboard can edit the same file.
 - Deduplication – Checks for and skips transactions that have already been processed to prevent duplicates.
 - Transaction creation – Creates new transactions in ~~Maybe~~ Sure automatically.
 - Archiving – Moves processed OFX files to a local archive folder for record-keeping in a `bank/account/year/month` hierarchy with a `transaction date-range` filename.
@@ -19,7 +19,7 @@ The current release includes a web dashboard for live status, processing statist
 - Localised, file-based workflow (no need for bank APIs)  
 - Docker-first deployment  
 - Automatic deduplication of transactions  
-- Easy account mapping through ~~YAML (<v2.0.0)~~ dashboard
+- Account mappings stored in a local `config.yml`, editable manually or through the optional dashboard
 - Web dashboard for monitoring stats and managing account mappings
 - Persistent state storage in a host-mounted data directory
 - Secure local credentials via `.env`
@@ -82,6 +82,11 @@ wget -O docker-compose.yml https://github.com/shrestha-bishal/sure-sync/releases
 ```bash
 wget -O .env.example https://github.com/shrestha-bishal/sure-sync/releases/latest/download/example.env
 ```
+> Download the account mapping template
+```bash
+wget -O config.example.yml https://github.com/shrestha-bishal/sure-sync/releases/latest/download/config.example.yml
+cp config.example.yml config.yml
+```
 
 - Configure environment variables
 ```bash
@@ -101,6 +106,22 @@ Edit `.env` to set your Sure API credentials and folder paths. The main `.env` v
 
 > To generate an API key in ~~Maybe~~ Sure, navigate to **Accounts > Settings > API Key**, select **Create New Key**, choose **Read / Write** permissions, and save the generated API key and copy the API base URL up to `/api/v1/`.
 
+Edit `config.yml` to add account mappings before starting the worker. Get the Sure account ID from Sure's API (for example, with Postman) and set it as `sure_account_id`:
+
+```yaml
+accounts:
+  - sure_account_id: "your-sure-account-id"
+    bank_name: "Your bank"
+    account_id: "your-bank-account-id"
+    account_name: "Your account name"
+    bank_id: null
+    notes: null
+```
+
+`bank_id` may be `null`; Sure Sync then identifies the source account as `:account_id`. Keep `config.yml` private and do not commit it. The web dashboard is optional and edits this same mounted file.
+
+The web dashboard remains available when Sure is offline or not configured. In that case it displays configured Sure IDs and allows manual ID entry; the worker still needs Sure API access to create transactions.
+
 - Start the service
 > Make sure the ~~Maybe~~ Sure is running before composing.
 ```bash
@@ -111,11 +132,11 @@ The service will automatically process any OFX files in the **consume/** folder.
 ### Service behavior
 - The worker service watches `CONSUME_PATH` for OFX files.
 - Processed files are moved to `processed/` and failures to `failed/`.
-- Account mappings are managed through the web dashboard.
+- Account mappings are loaded from `config.yml`; the web dashboard can edit the shared file, but is not required for setup.
 
 ### Web Dashboard (optional)
 - Access the dashboard at `http://localhost:9000` or your configured port
-- Use **Accounts** to add mapped bank accounts
+- Use **Accounts** to edit mappings in `config.yml` (optional)
 - Dashboard also shows processing statistics and current app state
 
 <img width="1920" height="959" alt="Sure-Sync-Web-05-28-2026_03_23_PM" src="https://github.com/user-attachments/assets/5bac5e64-591e-4a7f-92a1-5229a31a1219" />
@@ -123,7 +144,7 @@ The service will automatically process any OFX files in the **consume/** folder.
 <img width="1920" height="959" alt="image" src="https://github.com/user-attachments/assets/277b877f-c54f-434b-8e33-3a92b81305ca" />
 <img width="1920" height="1080" alt="Sure-05-28-2026_03_29_PM" src="https://github.com/user-attachments/assets/8fa10b17-83c0-4700-a91f-898e82666b0b" />
 
-> Note: Please restart the stack using `docker compose up -d` after account addition (this will be streamlined in future update).
+The worker reloads mappings before processing each OFX file, so account mapping edits apply without restarting the stack.
 
 ### Logs
 - Provides real-time visibility into system activity, including transaction processing, errors, and background job execution.

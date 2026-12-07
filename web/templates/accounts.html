@@ -10,6 +10,10 @@
         </a>
     </nav>
 
+    {% if sure_api_error %}
+        <div class="api-warning" role="status">{{ sure_api_error }}</div>
+    {% endif %}
+
     <div class="settings-layout">
         <!-- LEFT SIDEBAR -->
         <aside class="sidebar">
@@ -70,14 +74,14 @@
                         <div class="actions">
                             <button
                                 class="btn btn-edit"
-                                onclick="editAccount('{{ account.id }}')"
+                                data-edit-account="{{ account.account_ref }}"
                             >
                                 Edit
                             </button>
 
                             <button
                                 class="btn btn-delete"
-                                onclick="deleteAccount('{{ account.id }}'); deleteRow(this)"
+                                data-delete-account="{{ account.account_ref }}"
                             >
                                 Delete
                             </button>
@@ -99,14 +103,23 @@
                 <input type="text" name="bank_id" placeholder="Bank Id">
                 <input type="text" name="account_name" placeholder="Account name" required>
                 <input type="text" name="account_id" placeholder="Account Id" required>
-                <select name="sure_account_id" required>
-                    <option value="" disabled selected hidden>Mapped Sure Account</option>
-                    {% for account in sure_accounts %}
-                        <option value="{{ account.id }}">
-                            {{ account.name }} ({{ account.currency }}) [{{ account.classification | title }}/{{ account.account_type | title }}]
-                        </option>
-                    {% endfor %}
-                </select>
+                {% if sure_accounts %}
+                    <select name="sure_account_id" required>
+                        <option value="" disabled selected hidden>Mapped Sure Account</option>
+                        {% for account in sure_accounts %}
+                            <option value="{{ account.id }}">
+                                {{ account.name }} ({{ account.currency }}) [{{ account.classification | title }}/{{ account.account_type | title }}]
+                            </option>
+                        {% endfor %}
+                    </select>
+                {% else %}
+                    <input
+                        type="text"
+                        name="sure_account_id"
+                        placeholder="Sure account ID"
+                        required
+                    >
+                {% endif %}
                 <textarea name="notes" placeholder="Notes"></textarea>
             </form>
 

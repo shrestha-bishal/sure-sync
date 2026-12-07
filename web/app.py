@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
@@ -9,11 +11,17 @@ from web.routes.api import router as api_router
 from core.services.account_service import get_accounts
 from core.db import init_db
 from datetime import datetime
+from requests.exceptions import RequestException
 
 app = FastAPI()
 app.include_router(api_router)
 
-api_client = ApiClient(base_url=API_URL, api_key=API_KEY)
+logger = logging.getLogger(__name__)
+api_client = (
+    ApiClient(base_url=API_URL, api_key=API_KEY)
+    if API_URL and API_KEY
+    else None
+)
 
 # Serve the static files for the dashboard
 app.mount("/static", StaticFiles(directory="web/static"), name="static")
@@ -24,32 +32,76 @@ def startup_event():
     init_db()
     print("Database initialised successfully.")
 
+
+def _sure_api_unavailable_message(error: Exception | None = None) -> str:
+    if error is None:
+        return (
+            "Sure API is not configured. You can still manage mappings, "
+            "but remote account details are unavailable."
+        )
+    return (
+        f"Sure API is unavailable: {error}. You can still manage mappings, "
+        "but remote account details are unavailable."
+    )
+
+
+def _fetch_sure_accounts():
+    if api_client is None:
+        return [], _sure_api_unavailable_message()
+
+    try:
+        return api_client.get_accounts(), None
+    except RequestException as error:
+        logger.warning("Unable to fetch Sure accounts: %s", error)
+        return [], _sure_api_unavailable_message(error)
+
+
 # @app.get("/")
 # def read_root():
 #     return {"status": "online"}
 
 @app.get("/")
 def home(request: Request):
-    sure_accounts = api_client.get_accounts()
+    sure_accounts, sure_api_error = _fetch_sure_accounts()
     accounts = get_accounts()
-    filtered_accounts = [a for a in accounts if a.sure_account_id in {sa['id'] for sa in sure_accounts}]
+    sure_account_ids = {str(account["id"]) for account in sure_accounts}
+    filtered_accounts = accounts if sure_api_error else [
+        account
+        for account in accounts
+        if account.sure_account_id in sure_account_ids
+    ]
     recent_transactions = {}
     mapped_accounts = [
         {
-            "id": a.id,
+            "account_ref": a.account_ref,
             "sure_account_id": a.sure_account_id,
             "name": a.account_name
         }
         for a in accounts
     ]
     for account in filtered_accounts:
-        response = api_client.get_transactions(params={"account_id": account.sure_account_id})
+        if sure_api_error:
+            recent_transactions[account.sure_account_id] = "Unavailable"
+            continue
+
+        try:
+            response = api_client.get_transactions(
+                params={"account_id": account.sure_account_id}
+            )
+        except RequestException as error:
+            logger.warning("Unable to fetch Sure transactions: %s", error)
+            sure_api_error = _sure_api_unavailable_message(error)
+            recent_transactions[account.sure_account_id] = "Unavailable"
+            continue
+
         txs = response.get("transactions", [])
         
         if txs:
             raw_date = txs[0].get("date")
             dt = datetime.fromisoformat(raw_date.replace('Z', '+00:00'))
-            recent_transactions[account.sure_account_id] = dt.strftime("%A, %b %d, %Y")
+            recent_transactions[account.sure_account_id] = dt.strftime(
+                "%A, %b %d, %Y"
+            )
         else:
             recent_transactions[account.sure_account_id] = None
 
@@ -60,7 +112,8 @@ def home(request: Request):
             "sure_accounts": sure_accounts,
             "filtered_accounts": filtered_accounts,
             "recent_transactions": recent_transactions,
-            "mapped_accounts": mapped_accounts
+            "mapped_accounts": mapped_accounts,
+            "sure_api_error": sure_api_error,
         }
     )
     
@@ -70,12 +123,17 @@ def settings(request: Request):
 
 @app.get("/settings/accounts", response_class=HTMLResponse)
 def accounts(request: Request):
-    sure_accounts = api_client.get_accounts()
+    sure_accounts, sure_api_error = _fetch_sure_accounts()
     accounts = get_accounts()
     sure_account_names = {
         str(account["id"]): account["name"]
         for account in sure_accounts
     }
+    for account in accounts:
+        sure_account_names.setdefault(
+            account.sure_account_id,
+            f"Sure account ID {account.sure_account_id}",
+        )
     return templates.TemplateResponse(
         request=request,
         name="accounts.html",
@@ -83,6 +141,7 @@ def accounts(request: Request):
          {
             "sure_accounts": sure_accounts,
                 "accounts": accounts,
-                "sure_account_names": sure_account_names
+                "sure_account_names": sure_account_names,
+                "sure_api_error": sure_api_error,
          }
         )
