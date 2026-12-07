@@ -26,3 +26,6 @@ class ApiClient(BaseClient):
 
     def create_transaction(self, transaction: Transaction) -> CreationResult:
         return self.transaction_client.create(transaction)
+
+    def transaction_exists(self, transaction: Transaction) -> bool:
+        return self.transaction_client.exists(transaction)

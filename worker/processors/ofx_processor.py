@@ -21,13 +21,15 @@ class OFXProcessor:
         stats,
         show_transactions=False,
         account_activity_callback=None,
+        dry_run=False,
     ):
         self.parser = parser
         self.api_client = api_client
         self.valid_mappings = valid_mappings
         self.stats = stats
-        self.show_transactions = show_transactions
+        self.show_transactions = show_transactions or dry_run
         self.account_activity_callback = account_activity_callback
+        self.dry_run = dry_run
 
     def _log_transaction_table(self, rows):
         if not rows:
@@ -104,9 +106,14 @@ class OFXProcessor:
                     data=data)
 
                 try:
-                    result = self.api_client.create_transaction(
-                        transaction=transaction
-                    )
+                    if self.dry_run:
+                        is_duplicate = self.api_client.transaction_exists(
+                            transaction
+                        )
+                    else:
+                        result = self.api_client.create_transaction(
+                            transaction=transaction
+                        )
                 except Exception:
                     if self.show_transactions:
                         transaction_rows.append((
@@ -119,7 +126,11 @@ class OFXProcessor:
                     raise
 
                 if self.show_transactions:
-                    if result.is_duplicate:
+                    if self.dry_run:
+                        result_label = (
+                            "Duplicate" if is_duplicate else "Would create"
+                        )
+                    elif result.is_duplicate:
                         result_label = "Duplicate"
                     elif result.is_successful:
                         result_label = "Created"
@@ -133,6 +144,9 @@ class OFXProcessor:
                         result_label,
                     ))
 
+                if self.dry_run:
+                    continue
+
                 create_transaction(mapping.account_ref, transaction, result)
                 upsert_account_sync(mapping.account_ref)
                 if self.account_activity_callback:
@@ -141,46 +155,66 @@ class OFXProcessor:
                         transaction.date,
                     )
 
-            move(
-                file_path,
-                archive_file(
-                    PROCESSED_DIR,
-                    bank_name,
-                    account_name,
-                    file_name,
-                    from_date,
-                    to_date
+            if self.dry_run:
+                log(
+                    f"Dry run complete for {file_name}; "
+                    "file left in place and no changes made"
                 )
-            )
-
-            self.stats.on_success(file_name, os.path.join(DATA_PATH, "stats.json"))
+            else:
+                move(
+                    file_path,
+                    archive_file(
+                        PROCESSED_DIR,
+                        bank_name,
+                        account_name,
+                        file_name,
+                        from_date,
+                        to_date
+                    )
+                )
+                self.stats.on_success(
+                    file_name,
+                    os.path.join(DATA_PATH, "stats.json"),
+                )
 
         except ValueError as e:
             log(f"Unsupported file {file_name}: {type(e).__name__}")
-            move(
-                file_path,
-                archive_file(
-                    FAILED_DIR,
-                    bank_name,
-                    account_name,
-                    file_name
+            if self.dry_run:
+                log(f"Dry run left {file_name} unchanged")
+            else:
+                move(
+                    file_path,
+                    archive_file(
+                        FAILED_DIR,
+                        bank_name,
+                        account_name,
+                        file_name
+                    )
                 )
-            )
-
-            self.stats.on_failure(file_name, e, os.path.join(DATA_PATH, "stats.json"))
+                self.stats.on_failure(
+                    file_name,
+                    e,
+                    os.path.join(DATA_PATH, "stats.json"),
+                )
         except Exception as e:
             log(f"Error processing {file_name}: {type(e).__name__}")
-            move(
-                file_path,
-                archive_file(
-                    FAILED_DIR,
-                    bank_name,
-                    account_name,
-                    file_name
+            if self.dry_run:
+                log(f"Dry run left {file_name} unchanged")
+            else:
+                move(
+                    file_path,
+                    archive_file(
+                        FAILED_DIR,
+                        bank_name,
+                        account_name,
+                        file_name
+                    )
                 )
-            )
-
-            self.stats.on_failure(file_name, e, os.path.join(DATA_PATH, "stats.json"))
+                self.stats.on_failure(
+                    file_name,
+                    e,
+                    os.path.join(DATA_PATH, "stats.json"),
+                )
         finally:
             if self.show_transactions:
                 self._log_transaction_table(transaction_rows)

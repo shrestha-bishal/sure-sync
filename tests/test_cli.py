@@ -16,11 +16,15 @@ class CliTests(unittest.TestCase):
         process_args = cli.build_parser().parse_args(
             ["worker", "process", "--transactions"]
         )
+        dry_run_args = cli.build_parser().parse_args(
+            ["worker", "process", "--dry-run"]
+        )
         watch_args = cli.build_parser().parse_args(
             ["worker", "watch", "--transactions", "--accounts"]
         )
 
         self.assertTrue(process_args.transactions)
+        self.assertTrue(dry_run_args.dry_run)
         self.assertTrue(watch_args.transactions)
         self.assertTrue(watch_args.accounts)
 
