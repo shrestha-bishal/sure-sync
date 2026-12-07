@@ -103,6 +103,7 @@ Edit `.env` to set your Sure API credentials and folder paths. The main `.env` v
 | `DATA_PATH` | Host folder for persistent state and stats | `./data/` |
 | `API_URL` | Sure API base URL | `http://host.docker.internal:3000/api/v1/` |
 | `API_KEY` | Sure API key with read/write access | `your-api-key` |
+| `WEB_BIND_ADDRESS` | Host IP to bind the dashboard to; `127.0.0.1` allows local access only | `127.0.0.1` |
 | `LOG_TRANSACTION_DETAILS` | Include transaction date, amount, merchant, and nature in worker logs; account IDs remain masked | `false` |
 
 By default, transaction details are omitted from logs. Set `LOG_TRANSACTION_DETAILS=true` in `.env` only when needed for troubleshooting. Source and Sure account IDs are always masked; only the last four characters are shown when available.
@@ -148,7 +149,8 @@ The service will automatically process any OFX files in the **consume/** folder.
 - Account mappings are loaded from `config.yml`; the web dashboard can edit the shared file, but is not required for setup.
 
 ### Web Dashboard (optional)
-- Access the dashboard at `http://localhost:9000` or your configured port
+- Access the dashboard on the Docker host at `http://localhost:9000`.
+- The default `WEB_BIND_ADDRESS=127.0.0.1` restricts access to the Docker host. To allow remote access, set `WEB_BIND_ADDRESS=0.0.0.0` or a specific host IP in `.env`. Exposing it on other interfaces may make it reachable to your network; use an appropriate firewall or trusted network.
 - Use **Accounts** to edit mappings in `config.yml` (optional)
 - Dashboard also shows processing statistics and current app state
 

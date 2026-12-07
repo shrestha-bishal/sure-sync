@@ -24,7 +24,7 @@ services:
     env_file:
       - .env
     ports:
-      - "127.0.0.1:9000:8000"
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:9000:8000"
     volumes:
       - "${DATA_PATH}:/app/data"
       - "./config.yml:/app/config.yml"
