@@ -39,7 +39,8 @@ def _migrate_legacy_account_table():
         ).mappings().all()
 
     legacy_by_id = {}
-    legacy_mappings = []
+    legacy_by_ref = {}
+    conflicting_refs = set()
     for row in legacy_accounts:
         account = Account(
             sure_account_id=row["sure_account_id"],
@@ -51,23 +52,33 @@ def _migrate_legacy_account_table():
         )
         ref = account_ref(account.bank_id, account.account_id)
         legacy_by_id[row["id"]] = ref
-        legacy_mappings.append(account)
+        existing = legacy_by_ref.get(ref)
+        if existing and existing != account:
+            conflicting_refs.add(ref)
+        else:
+            legacy_by_ref[ref] = account
 
-    if legacy_mappings:
-        configured_accounts = (
-            load_accounts() if config_is_initialized() else []
+    config_initialized = config_is_initialized()
+    configured_accounts = load_accounts() if config_initialized else []
+    configured_refs = {
+        account_ref(account.bank_id, account.account_id)
+        for account in configured_accounts
+    }
+    unresolved_conflicts = conflicting_refs - configured_refs
+    if unresolved_conflicts:
+        refs = ", ".join(sorted(unresolved_conflicts))
+        raise RuntimeError(
+            "Cannot migrate duplicate legacy account mappings without an "
+            f"explicit config.yml choice: {refs}"
         )
-        configured_refs = {
-            account_ref(account.bank_id, account.account_id)
-            for account in configured_accounts
-        }
-        additions = [
-            account
-            for account in legacy_mappings
-            if account_ref(account.bank_id, account.account_id) not in configured_refs
-        ]
-        if additions or not config_is_initialized():
-            save_accounts([*configured_accounts, *additions])
+
+    additions = [
+        account
+        for ref, account in legacy_by_ref.items()
+        if ref not in configured_refs
+    ]
+    if additions or (legacy_accounts and not config_initialized):
+        save_accounts([*configured_accounts, *additions])
 
     with engine.begin() as connection:
         for model in (AccountSync, Transaction):
@@ -93,10 +104,7 @@ def _migrate_legacy_account_table():
             for row in rows:
                 ref = legacy_by_id.get(row["account_id"])
                 if ref is None:
-                    raise RuntimeError(
-                        f"Cannot migrate {table_name} row {row['id']}: "
-                        f"account {row['account_id']} is missing"
-                    )
+                    ref = f"legacy-account-id:{row['account_id']}"
 
                 migrated_row = {
                     column.name: (

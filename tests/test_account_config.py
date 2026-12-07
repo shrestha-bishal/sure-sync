@@ -27,6 +27,110 @@ class AccountConfigTests(unittest.TestCase):
         self.addCleanup(self.config_patch.stop)
         account_config.save_accounts([])
 
+    def _create_legacy_engine(self, accounts, syncs=(), transactions=()):
+        test_engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        self.addCleanup(test_engine.dispose)
+        with test_engine.begin() as connection:
+            connection.execute(text(
+                'CREATE TABLE "account" ('
+                "id INTEGER PRIMARY KEY, sure_account_id VARCHAR NOT NULL, "
+                "bank_name VARCHAR NOT NULL, account_id VARCHAR NOT NULL, "
+                "account_name VARCHAR NOT NULL, created_at DATETIME, "
+                "updated_at DATETIME, bank_id VARCHAR, notes VARCHAR)"
+            ))
+            connection.execute(text(
+                'CREATE TABLE "accountsync" ('
+                "id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, "
+                "last_synced_at DATETIME NOT NULL, created_at DATETIME NOT NULL)"
+            ))
+            connection.execute(text(
+                'CREATE TABLE "transaction" ('
+                "id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, "
+                "date VARCHAR NOT NULL, description VARCHAR NOT NULL, "
+                "amount FLOAT NOT NULL, currency VARCHAR NOT NULL, "
+                "nature VARCHAR NOT NULL, is_successful BOOLEAN NOT NULL, "
+                "is_duplicate BOOLEAN NOT NULL, message VARCHAR, created_at DATETIME)"
+            ))
+            if accounts:
+                connection.execute(
+                    text(
+                        'INSERT INTO "account" VALUES '
+                        "(:id, :sure_account_id, :bank_name, :account_id, "
+                        ":account_name, :created_at, :updated_at, :bank_id, :notes)"
+                    ),
+                    accounts,
+                )
+            if syncs:
+                connection.execute(
+                    text(
+                        'INSERT INTO "accountsync" VALUES '
+                        "(:id, :account_id, :last_synced_at, :created_at)"
+                    ),
+                    syncs,
+                )
+            if transactions:
+                connection.execute(
+                    text(
+                        'INSERT INTO "transaction" VALUES '
+                        "(:id, :account_id, :date, :description, :amount, "
+                        ":currency, :nature, :is_successful, :is_duplicate, "
+                        ":message, :created_at)"
+                    ),
+                    transactions,
+                )
+        return test_engine
+
+    def _legacy_account(self, account_id, sure_account_id, source_id="123456789"):
+        return {
+            "id": account_id,
+            "sure_account_id": sure_account_id,
+            "bank_name": "Example Bank",
+            "account_id": source_id,
+            "account_name": "Everyday",
+            "created_at": "2024-01-01 00:00:00",
+            "updated_at": "2024-01-01 00:00:00",
+            "bank_id": None,
+            "notes": None,
+        }
+
+    def _legacy_sync(self, account_sync_id, account_id):
+        return {
+            "id": account_sync_id,
+            "account_id": account_id,
+            "last_synced_at": "2024-01-02 00:00:00",
+            "created_at": "2024-01-01 00:00:00",
+        }
+
+    def _legacy_transaction(self, transaction_id, account_id):
+        return {
+            "id": transaction_id,
+            "account_id": account_id,
+            "date": "2024-01-01",
+            "description": "Coffee",
+            "amount": 4.5,
+            "currency": "AUD",
+            "nature": "expense",
+            "is_successful": 1,
+            "is_duplicate": 0,
+            "message": None,
+            "created_at": "2024-01-02 00:00:00",
+        }
+
+    def _migrate(self, test_engine):
+        with (
+            patch.object(db, "engine", test_engine),
+            patch.object(
+                db,
+                "DB_PATH",
+                os.path.join(self.temp_dir.name, "test.db"),
+            ),
+        ):
+            db.init_db()
+
     def test_null_bank_id_uses_empty_prefix_and_round_trips(self):
         account = Account(
             sure_account_id="42",
@@ -169,57 +273,12 @@ class AccountConfigTests(unittest.TestCase):
         self.assertIn('type="text"', settings.body.decode())
 
     def test_legacy_account_table_is_exported_and_removed(self):
-        test_engine = create_engine(
-            "sqlite://",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
+        test_engine = self._create_legacy_engine(
+            accounts=[self._legacy_account(7, "42")],
+            syncs=[self._legacy_sync(1, 7)],
+            transactions=[self._legacy_transaction(2, 7)],
         )
-        self.addCleanup(test_engine.dispose)
-        with test_engine.begin() as connection:
-            connection.execute(text(
-                'CREATE TABLE "account" ('
-                "id INTEGER PRIMARY KEY, sure_account_id VARCHAR NOT NULL, "
-                "bank_name VARCHAR NOT NULL, account_id VARCHAR NOT NULL, "
-                "account_name VARCHAR NOT NULL, created_at DATETIME, "
-                "updated_at DATETIME, bank_id VARCHAR, notes VARCHAR)"
-            ))
-            connection.execute(text(
-                'CREATE TABLE "accountsync" ('
-                "id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, "
-                "last_synced_at DATETIME NOT NULL, created_at DATETIME NOT NULL)"
-            ))
-            connection.execute(text(
-                'CREATE TABLE "transaction" ('
-                "id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, "
-                "date VARCHAR NOT NULL, description VARCHAR NOT NULL, "
-                "amount FLOAT NOT NULL, currency VARCHAR NOT NULL, "
-                "nature VARCHAR NOT NULL, is_successful BOOLEAN NOT NULL, "
-                "is_duplicate BOOLEAN NOT NULL, message VARCHAR, created_at DATETIME)"
-            ))
-            connection.execute(text(
-                'INSERT INTO "account" VALUES '
-                "(7, '42', 'Example Bank', '123456789', 'Everyday', "
-                "'2024-01-01 00:00:00', '2024-01-01 00:00:00', NULL, NULL)"
-            ))
-            connection.execute(text(
-                'INSERT INTO "accountsync" VALUES '
-                "(1, 7, '2024-01-02 00:00:00', '2024-01-01 00:00:00')"
-            ))
-            connection.execute(text(
-                'INSERT INTO "transaction" VALUES '
-                "(2, 7, '2024-01-01', 'Coffee', 4.5, 'AUD', 'expense', "
-                "1, 0, NULL, '2024-01-02 00:00:00')"
-            ))
-
-        with (
-            patch.object(db, "engine", test_engine),
-            patch.object(
-                db,
-                "DB_PATH",
-                os.path.join(self.temp_dir.name, "test.db"),
-            ),
-        ):
-            db.init_db()
+        self._migrate(test_engine)
 
         tables = set(inspect(test_engine).get_table_names())
         self.assertNotIn("account", tables)
@@ -240,6 +299,65 @@ class AccountConfigTests(unittest.TestCase):
         self.assertEqual(transaction.description, "Coffee")
         self.assertEqual(transaction.amount, 4.5)
         self.assertEqual(account_config.load_accounts()[0].sure_account_id, "42")
+
+    def test_orphaned_history_is_preserved_as_legacy_reference(self):
+        test_engine = self._create_legacy_engine(
+            accounts=[self._legacy_account(7, "42")],
+            syncs=[self._legacy_sync(1, 8)],
+            transactions=[self._legacy_transaction(2, 9)],
+        )
+
+        self._migrate(test_engine)
+
+        with test_engine.connect() as connection:
+            sync_ref = connection.execute(
+                text('SELECT account_ref FROM "accountsync"')
+            ).scalar_one()
+            transaction_ref = connection.execute(
+                text('SELECT account_ref FROM "transaction"')
+            ).scalar_one()
+        self.assertEqual(sync_ref, "legacy-account-id:8")
+        self.assertEqual(transaction_ref, "legacy-account-id:9")
+        self.assertNotIn("account", set(inspect(test_engine).get_table_names()))
+
+    def test_conflicting_legacy_mappings_require_an_explicit_config_choice(self):
+        test_engine = self._create_legacy_engine(
+            accounts=[
+                self._legacy_account(7, "42"),
+                self._legacy_account(8, "43"),
+            ],
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "explicit config.yml choice"):
+            self._migrate(test_engine)
+
+        self.assertIn("account", set(inspect(test_engine).get_table_names()))
+
+    def test_existing_config_resolves_duplicate_legacy_mapping(self):
+        chosen_mapping = Account(
+            sure_account_id="43",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            bank_id=None,
+        )
+        account_config.save_accounts([chosen_mapping])
+        test_engine = self._create_legacy_engine(
+            accounts=[
+                self._legacy_account(7, "42"),
+                self._legacy_account(8, "43"),
+            ],
+            syncs=[self._legacy_sync(1, 7), self._legacy_sync(2, 8)],
+        )
+
+        self._migrate(test_engine)
+
+        self.assertEqual(account_config.load_accounts(), [chosen_mapping])
+        with test_engine.connect() as connection:
+            refs = connection.execute(
+                text('SELECT account_ref FROM "accountsync" ORDER BY id')
+            ).scalars().all()
+        self.assertEqual(refs, [":123456789", ":123456789"])
 
 
 if __name__ == "__main__":
