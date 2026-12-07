@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Added a native `sure-sync` CLI for setup, configuration validation, account listing, worker processing, and the optional web dashboard.
+- Added standalone executable builds and automatic GitHub Release publishing for version-tagged releases.
+
 ## 4.0.0 - 2026-12-07
 
 ### Breaking changes
