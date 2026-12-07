@@ -1,12 +1,13 @@
 # Changelog
 
-## Unreleased
+## 4.1.0 - 2026-12-07
 
 ### Added
 
 - Added a native `sure-sync` CLI for setup, configuration validation, account listing, worker processing, and the optional web dashboard.
 - Added standalone executable builds and automatic GitHub Release publishing for version-tagged releases.
 - Set the native CLI API URL default to `http://localhost:3000/api/v1/`; Docker deployments retain the `host.docker.internal` example.
+- Added interactive setup that preserves existing configuration and environment files.
 
 ## 4.0.0 - 2026-12-07
 
