@@ -1,8 +1,35 @@
 import os
 import shutil
 import json
+import re
 from core.helpers.logger import log
 from datetime import datetime
+
+_INVALID_PATH_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
+_WINDOWS_RESERVED_NAMES = {
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    *(f"COM{index}" for index in range(1, 10)),
+    *(f"LPT{index}" for index in range(1, 10)),
+}
+
+
+def _safe_path_component(value):
+    component = str(value or "").strip()
+    component = component.replace("/", "_").replace("\\", "_")
+    while ".." in component:
+        component = component.replace("..", "")
+    component = _INVALID_PATH_CHARS.sub("_", component).strip().rstrip(".")
+    if not re.sub(r"[_. -]", "", component):
+        return "unknown"
+    if not component:
+        return "unknown"
+    if component.split(".", 1)[0].upper() in _WINDOWS_RESERVED_NAMES:
+        component = f"_{component}"
+    return component
+
 
 def move(src_path, dest_path):
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
@@ -34,13 +61,17 @@ def read_json(file_path: str) -> dict:
 def archive_file(base_dir, bank_name, account_name, file_name, from_date=None, to_date=None):
     now = datetime.now()
 
+    base_dir = os.path.abspath(base_dir)
     archive_dir = os.path.join(
         base_dir,
-        bank_name or "unknown",
-        account_name or "unknown",
+        _safe_path_component(bank_name),
+        _safe_path_component(account_name),
         str(now.year),
         now.strftime("%B")
     )
+    archive_dir = os.path.abspath(archive_dir)
+    if os.path.commonpath((base_dir, archive_dir)) != base_dir:
+        raise ValueError("Archive path escapes its base directory")
 
     os.makedirs(archive_dir, exist_ok=True)
 
