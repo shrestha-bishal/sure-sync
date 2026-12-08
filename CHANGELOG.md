@@ -1,5 +1,23 @@
 # Changelog
 
+## 4.2.0 - 2026-12-08
+
+### Added
+
+- Added a live account overview for `worker watch` and transaction previews for dry-run processing.
+- Added the `suresync` CLI alias and aligned per-file transaction output.
+- Added Docker support for configurable `PUID` and `PGID`.
+
+### Changed
+
+- Removed unused dashboard credential environment variables.
+
+### Security
+
+- Redacted API keys and other secrets from logs and error output.
+- Restricted configuration and database file permissions.
+- Sanitised bank and account names used in archive paths.
+
 ## 4.1.0 - 2026-12-07
 
 ### Added
