@@ -1,12 +1,24 @@
 import logging
+import base64
+import binascii
+import hmac
+import hashlib
+import time
+from urllib.parse import parse_qs
 from pathlib import Path
 from core.helpers.logger import redact_secrets
 
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from core.clients.api_client import ApiClient
 from core.config import API_URL, API_KEY
+from core.config import (
+    WEB_BIND_ADDRESS,
+    WEB_PASSWORD,
+    WEB_USERNAME,
+)
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse
 from web.routes.api import router as api_router
@@ -17,6 +29,108 @@ from requests.exceptions import RequestException
 
 app = FastAPI()
 app.include_router(api_router)
+
+SESSION_COOKIE = "sure_sync_session"
+SESSION_MAX_AGE = 12 * 60 * 60
+
+
+def _session_token():
+    expires = int(time.time()) + SESSION_MAX_AGE
+    username = base64.urlsafe_b64encode(
+        WEB_USERNAME.encode("utf-8")
+    ).decode("ascii").rstrip("=")
+    payload = f"{username}.{expires}"
+    signature = hmac.new(
+        WEB_PASSWORD.encode("utf-8"),
+        payload.encode("ascii"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{payload}.{signature}"
+
+
+def _session_authorized(request):
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        return False
+    try:
+        payload, signature = token.rsplit(".", 1)
+        username_part, expires_text = payload.rsplit(".", 1)
+        expires = int(expires_text)
+    except (ValueError, AttributeError):
+        return False
+    if expires < int(time.time()):
+        return False
+    expected = hmac.new(
+        WEB_PASSWORD.encode("utf-8"),
+        payload.encode("ascii"),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(signature, expected):
+        return False
+    try:
+        encoded = username_part + "=" * (-len(username_part) % 4)
+        username = base64.urlsafe_b64decode(encoded).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return False
+    return hmac.compare_digest(username, WEB_USERNAME)
+
+
+def validate_web_auth(host):
+    username = WEB_USERNAME
+    password = WEB_PASSWORD
+    public_hosts = {"0.0.0.0", "::", "[::]"}
+
+    if bool(username) != bool(password):
+        raise RuntimeError(
+            "WEB_USERNAME and WEB_PASSWORD must both be set for dashboard authentication."
+        )
+    if host.strip() in public_hosts and not (username and password):
+        raise RuntimeError(
+            "Dashboard refuses public binding without WEB_USERNAME and WEB_PASSWORD."
+        )
+    return bool(username and password)
+
+
+def _basic_auth_authorized(request):
+    authorization = request.headers.get("Authorization", "")
+    scheme, separator, encoded = authorization.partition(" ")
+    if not separator or scheme.lower() != "basic":
+        return False
+    try:
+        decoded = base64.b64decode(encoded.strip(), validate=True).decode("utf-8")
+    except (binascii.Error, ValueError, UnicodeDecodeError):
+        return False
+    username, separator, password = decoded.partition(":")
+    if not separator:
+        return False
+    return (
+        hmac.compare_digest(username, WEB_USERNAME)
+        and hmac.compare_digest(password, WEB_PASSWORD)
+    )
+
+
+@app.middleware("http")
+async def dashboard_authentication(request: Request, call_next):
+    auth_enabled = bool(WEB_USERNAME and WEB_PASSWORD)
+    path = request.url.path
+    exempt_paths = (
+        path == "/login"
+        or path.startswith("/static/")
+    )
+    if auth_enabled and not exempt_paths:
+        authorized = (
+            _session_authorized(request)
+            or _basic_auth_authorized(request)
+        )
+        if authorized:
+            return await call_next(request)
+        if path.startswith("/api/"):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Authentication required"},
+            )
+        return RedirectResponse(url="/login", status_code=303)
+    return await call_next(request)
 
 logger = logging.getLogger(__name__)
 api_client = (
@@ -36,8 +150,55 @@ templates = Jinja2Templates(directory=WEB_DIRECTORY / "templates")
 
 @app.on_event("startup")
 def startup_event():
+    validate_web_auth(WEB_BIND_ADDRESS)
     init_db()
     print("Database initialised successfully.")
+
+
+@app.get("/login")
+def login_page(request: Request, error: str = ""):
+    if _session_authorized(request):
+        return RedirectResponse(url="/", status_code=303)
+    return templates.TemplateResponse(
+        request=request,
+        name="login.html",
+        context={
+            "error": "Invalid username or password" if error else "",
+        },
+        status_code=200,
+    )
+
+
+@app.post("/login")
+async def login(request: Request):
+    if not (WEB_USERNAME and WEB_PASSWORD):
+        return RedirectResponse(url="/", status_code=303)
+    body = (await request.body()).decode("utf-8")
+    form = parse_qs(body)
+    username = form.get("username", [""])[0]
+    password = form.get("password", [""])[0]
+    if (
+        hmac.compare_digest(username, WEB_USERNAME)
+        and hmac.compare_digest(password, WEB_PASSWORD)
+    ):
+        response = RedirectResponse(url="/", status_code=303)
+        response.set_cookie(
+            key=SESSION_COOKIE,
+            value=_session_token(),
+            max_age=SESSION_MAX_AGE,
+            httponly=True,
+            samesite="lax",
+            secure=request.url.scheme == "https",
+        )
+        return response
+    return RedirectResponse(url="/login?error=invalid", status_code=303)
+
+
+@app.post("/logout")
+def logout():
+    response = RedirectResponse(url="/login", status_code=303)
+    response.delete_cookie(key=SESSION_COOKIE)
+    return response
 
 
 def _sure_api_unavailable_message(error: Exception | None = None) -> str:
@@ -72,6 +233,14 @@ def home(request: Request):
     sure_accounts, sure_api_error = _fetch_sure_accounts()
     accounts = get_accounts()
     sure_account_ids = {str(account["id"]) for account in sure_accounts}
+    sure_account_names = {
+        str(account["id"]): (
+            f'{account["name"]} ({account["currency"]})'
+            if account.get("currency")
+            else str(account["name"])
+        )
+        for account in sure_accounts
+    }
     filtered_accounts = accounts if sure_api_error else [
         account
         for account in accounts
@@ -123,7 +292,9 @@ def home(request: Request):
             "filtered_accounts": filtered_accounts,
             "recent_transactions": recent_transactions,
             "mapped_accounts": mapped_accounts,
+            "sure_account_names": sure_account_names,
             "sure_api_error": sure_api_error,
+            "auth_enabled": bool(WEB_USERNAME and WEB_PASSWORD),
         }
     )
     
@@ -136,13 +307,17 @@ def accounts(request: Request):
     sure_accounts, sure_api_error = _fetch_sure_accounts()
     accounts = get_accounts()
     sure_account_names = {
-        str(account["id"]): account["name"]
+        str(account["id"]): (
+            f'{account["name"]} ({account["currency"]})'
+            if account.get("currency")
+            else str(account["name"])
+        )
         for account in sure_accounts
     }
     for account in accounts:
         sure_account_names.setdefault(
             account.sure_account_id,
-            f"Sure account ID {account.sure_account_id}",
+            "Sure account unavailable",
         )
     return templates.TemplateResponse(
         request=request,
@@ -153,5 +328,6 @@ def accounts(request: Request):
                 "accounts": accounts,
                 "sure_account_names": sure_account_names,
                 "sure_api_error": sure_api_error,
+                "auth_enabled": bool(WEB_USERNAME and WEB_PASSWORD),
          }
         )

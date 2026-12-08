@@ -93,19 +93,31 @@ def save_accounts(accounts: list[Account]) -> None:
     os.makedirs(config_directory, exist_ok=True)
 
     temporary_path = None
+    use_direct_write = False
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=config_directory,
-            delete=False,
-        ) as temporary_file:
-            temporary_path = temporary_file.name
-            temporary_file.write(serialized_config)
-
         try:
-            os.replace(temporary_path, CONFIG_PATH)
-            temporary_path = None
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=config_directory,
+                delete=False,
+            ) as temporary_file:
+                temporary_path = temporary_file.name
+                temporary_file.write(serialized_config)
+
+            try:
+                os.replace(temporary_path, CONFIG_PATH)
+                temporary_path = None
+                use_direct_write = False
+            except OSError as error:
+                if error.errno not in {
+                    errno.EBUSY,
+                    errno.EXDEV,
+                    errno.EACCES,
+                    errno.EPERM,
+                }:
+                    raise
+                use_direct_write = True
         except OSError as error:
             if error.errno not in {
                 errno.EBUSY,
@@ -114,7 +126,9 @@ def save_accounts(accounts: list[Account]) -> None:
                 errno.EPERM,
             }:
                 raise
+            use_direct_write = True
 
+        if use_direct_write:
             with open(CONFIG_PATH, "r+", encoding="utf-8") as config_file:
                 with _file_lock(config_file, exclusive=True):
                     config_file.seek(0)

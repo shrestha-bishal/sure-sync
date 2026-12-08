@@ -430,3 +430,15 @@ function renderSyncTimes() {
         el.textContent = formatLastSync(utc);
     });
 }
+const sureSyncNativeFetch = window.fetch.bind(window);
+
+window.fetch = async function (...args) {
+    const response = await sureSyncNativeFetch(...args);
+    if (
+        response.status === 401
+        && window.location.pathname !== "/login"
+    ) {
+        window.location.assign("/login");
+    }
+    return response;
+};
