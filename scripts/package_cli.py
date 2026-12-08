@@ -33,6 +33,7 @@ def main():
         / f"sure-sync-{args.version}-{args.target.lower()}{suffix}"
     )
     executable_name = "sure-sync.exe" if os.name == "nt" else "sure-sync"
+    alias_name = "suresync.exe" if os.name == "nt" else "suresync"
 
     if suffix == ".zip":
         with zipfile.ZipFile(
@@ -41,9 +42,11 @@ def main():
             compression=zipfile.ZIP_DEFLATED,
         ) as package:
             package.write(binary, executable_name)
+            package.write(binary, alias_name)
     else:
         with tarfile.open(package_path, "w:gz") as package:
             package.add(binary, arcname=executable_name)
+            package.add(binary, arcname=alias_name)
 
     checksum_path = package_path.with_suffix(package_path.suffix + ".sha256")
     checksum_path.write_text(

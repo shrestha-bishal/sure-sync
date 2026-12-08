@@ -44,7 +44,7 @@ sure-sync accounts list
 sure-sync worker watch
 ```
 
-Versioned releases also include standalone executables for macOS, Linux, and Windows. Download the archive matching your operating system and CPU architecture from [GitHub Releases](https://github.com/shrestha-bishal/sure-sync/releases), then extract it. On macOS or Linux, run the executable from the extracted folder with `./sure-sync`; on Windows, run `sure-sync.exe`. These binaries are not installed on your shell's `PATH`.
+The installed `suresync` command is an alias for `sure-sync`. Versioned releases also include standalone executables for macOS, Linux, and Windows under both names. Download the archive matching your operating system and CPU architecture from [GitHub Releases](https://github.com/shrestha-bishal/sure-sync/releases), then extract it. On macOS or Linux, run `./sure-sync` or `./suresync`; on Windows, run `sure-sync.exe` or `suresync.exe`. These binaries are not installed on your shell's `PATH`.
 
 The macOS executable is not signed or notarised, so Gatekeeper may block its first launch. Only proceed if you downloaded it from the official releases and verified its SHA-256 checksum. After trying to run it, use **System Settings → Privacy & Security → Open Anyway** to allow it, then run it again in Terminal. For example:
 
