@@ -84,7 +84,7 @@
                                         class="meta-pill sure-account-name"
                                         data-sure-account-id="{{ account.sure_account_id }}"
                                     >
-                                        Sure account ID {{ account.sure_account_id }}
+                                        {{ sure_account_names.get(account.sure_account_id | string, 'Sure account unavailable') }}
                                     </span>
 
                                     <span class="meta-separator">•</span>
