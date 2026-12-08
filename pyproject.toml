@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sure-sync"
-version = "4.1.0"
+version = "4.2.0"
 description = "Import OFX transactions into Sure"
 readme = "README.md"
 requires-python = ">=3.10"
