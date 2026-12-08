@@ -1,5 +1,21 @@
 # Changelog
 
+## 4.3.0 - 2026-12-08
+
+### Added
+
+- Added optional dashboard sign-in with `WEB_USERNAME` and `WEB_PASSWORD`.
+- Require dashboard credentials when binding the web service to a public interface.
+
+### Changed
+
+- Show Sure account names and currencies in both the dashboard and accounts list.
+- Improve config writes on mounted filesystems and Docker ownership for non-root users.
+
+### Security
+
+- Protect dashboard pages and API routes with authentication when credentials are configured.
+
 ## 4.2.0 - 2026-12-08
 
 ### Added
