@@ -45,6 +45,10 @@
             </div>
 
             <div class="topbar-actions">
+                <button id="open-upload-files" class="settings-link upload-files-link" type="button">
+                    <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
+                    <span>Upload files</span>
+                </button>
                 <a href="/settings" class="settings-link">
                     <i class="fa-solid fa-gear"></i>
                     <span>Accounts</span>
@@ -60,6 +64,7 @@
         {% if sure_api_error %}
             <div class="api-warning" role="status">{{ sure_api_error }}</div>
         {% endif %}
+        <div id="upload-status" class="upload-status" role="status" aria-live="polite" hidden></div>
 
         <div class="grid">
             <div class="card accounts-dashboard-card">
@@ -203,6 +208,32 @@
                             </tr>
                         </tbody>
                     </table>
+                </div>
+            </div>
+        </div>
+
+        <input
+            id="upload-file-input"
+            type="file"
+            accept="{{ supported_upload_extensions | join(',') }}"
+            multiple
+            hidden
+        >
+        <div id="drop-overlay" class="drop-overlay" aria-hidden="true">
+            <div class="drop-overlay-card">
+                <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
+                <h1>Drop files to upload</h1>
+                <p>
+                    Add supported files to the consume folder for processing.
+                    Supported formats: {{ supported_upload_extensions | join(', ') }}.
+                </p>
+                <div class="drop-overlay-actions">
+                    <button id="browse-upload-files" class="btn btn-add" type="button">
+                        Browse files
+                    </button>
+                    <button id="cancel-upload-drop" class="btn btn-edit" type="button">
+                        Cancel
+                    </button>
                 </div>
             </div>
         </div>

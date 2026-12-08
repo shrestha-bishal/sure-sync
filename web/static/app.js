@@ -196,6 +196,8 @@ async function responseErrorMessage(response, fallback) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    initializeDropUpload();
+
     if (document.getElementById('files-processed')) {
         updateStats();
     }
@@ -245,6 +247,104 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 });
+
+function initializeDropUpload() {
+    const overlay = document.getElementById('drop-overlay');
+    const fileInput = document.getElementById('upload-file-input');
+    const browseButton = document.getElementById('browse-upload-files');
+    const cancelButton = document.getElementById('cancel-upload-drop');
+    const openButton = document.getElementById('open-upload-files');
+
+    if (!overlay || !fileInput || !browseButton || !cancelButton || !openButton) return;
+
+    const hasFiles = event => (
+        event.dataTransfer
+        && Array.from(event.dataTransfer.types || []).includes('Files')
+    );
+    const setOverlayVisible = visible => {
+        overlay.classList.toggle('is-visible', visible);
+        overlay.setAttribute('aria-hidden', String(!visible));
+        document.body.classList.toggle('drop-overlay-active', visible);
+    };
+
+    window.addEventListener('dragover', event => {
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+        setOverlayVisible(true);
+    });
+
+    window.addEventListener('dragleave', event => {
+        if (
+            hasFiles(event)
+            && (event.clientX <= 0 || event.clientY <= 0
+                || event.clientX >= window.innerWidth
+                || event.clientY >= window.innerHeight)
+        ) {
+            setOverlayVisible(false);
+        }
+    });
+
+    window.addEventListener('drop', event => {
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        setOverlayVisible(false);
+        uploadDroppedFiles(Array.from(event.dataTransfer.files));
+    });
+
+    browseButton.addEventListener('click', () => fileInput.click());
+    openButton.addEventListener('click', () => fileInput.click());
+    cancelButton.addEventListener('click', () => setOverlayVisible(false));
+    fileInput.addEventListener('change', () => {
+        uploadDroppedFiles(Array.from(fileInput.files || []));
+        fileInput.value = '';
+    });
+
+    window.addEventListener('keydown', event => {
+        if (event.key === 'Escape') setOverlayVisible(false);
+    });
+}
+
+async function uploadDroppedFiles(files) {
+    const status = document.getElementById('upload-status');
+    if (!files.length || !status) return;
+
+    status.hidden = false;
+    status.className = 'upload-status';
+    status.textContent = `Uploading ${files.length} file${files.length === 1 ? '' : 's'}...`;
+
+    const results = [];
+    let hasErrors = false;
+
+    for (const file of files) {
+        try {
+            const response = await fetch(
+                `/api/uploads?filename=${encodeURIComponent(file.name)}`,
+                {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/octet-stream'
+                    },
+                    body: file
+                }
+            );
+            if (!response.ok) {
+                throw new Error(await responseErrorMessage(
+                    response,
+                    'Upload failed.'
+                ));
+            }
+            await response.json();
+            results.push(`${file.name}: uploaded; processing starts when the worker is running.`);
+        } catch (error) {
+            hasErrors = true;
+            results.push(`${file.name}: ${error.message || 'Upload failed.'}`);
+        }
+    }
+
+    status.classList.add(hasErrors ? 'has-error' : 'has-success');
+    status.textContent = results.join('\n');
+}
 
 function openModal() {
     editingAccountRef = null;
