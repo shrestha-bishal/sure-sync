@@ -270,11 +270,17 @@ def _initialize(args) -> int:
             "LOG_TRANSACTION_DETAILS",
             os.environ.get("LOG_TRANSACTION_DETAILS", "false"),
         )
-        if os.name != "nt":
-            env_path.chmod(0o600)
+
+    if os.name != "nt":
+        env_path.chmod(0o600)
+        config_path.chmod(0o600)
 
     config_path.parent.mkdir(parents=True, exist_ok=True)
     data_path.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        database_path = data_path / "sure-sync.db"
+        if database_path.is_file():
+            database_path.chmod(0o600)
     consume_path.mkdir(parents=True, exist_ok=True)
     (consume_path / "processed").mkdir(exist_ok=True)
     (consume_path / "failed").mkdir(exist_ok=True)

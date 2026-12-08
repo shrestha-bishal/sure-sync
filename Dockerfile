@@ -5,10 +5,13 @@ FROM python:3.12-slim AS base
 WORKDIR /app
 COPY core/ ./core/
 COPY requirements.txt .
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 # Install dependencies
 RUN pip install --no-cache-dir -r requirements.txt
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh
 ENV PYTHONPATH=/app
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 
 # Stage 2: worker
 FROM base AS worker-stage

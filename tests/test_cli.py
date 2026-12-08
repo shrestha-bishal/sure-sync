@@ -127,11 +127,16 @@ class CliTests(unittest.TestCase):
             self.assertEqual(pointer.read_text(encoding="utf-8").strip(), str(home))
             if os.name != "nt":
                 self.assertEqual(env_path.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(config_path.stat().st_mode & 0o777, 0o600)
 
     def test_config_init_does_not_overwrite_existing_files(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             home = Path(temporary_directory) / "sure-sync"
             home.mkdir()
+            data_path = home / "data"
+            data_path.mkdir()
+            database_path = data_path / "sure-sync.db"
+            database_path.touch()
             config_path = home / "config.yml"
             env_path = home / ".env"
             config_path.write_text("accounts: []\n# keep this\n", encoding="utf-8")
@@ -162,6 +167,10 @@ class CliTests(unittest.TestCase):
                 "accounts: []\n# keep this\n",
             )
             self.assertIn("API_KEY=existing\n", env_path.read_text(encoding="utf-8"))
+            if os.name != "nt":
+                self.assertEqual(config_path.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(env_path.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(database_path.stat().st_mode & 0o777, 0o600)
 
     def test_config_init_can_be_cancelled_before_writing(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

@@ -144,5 +144,20 @@ def init_db():
     if not os.path.exists(directory):
         os.makedirs(directory, exist_ok=True)
 
-    _migrate_legacy_account_table()
-    SQLModel.metadata.create_all(engine)
+    if os.name == "nt":
+        _migrate_legacy_account_table()
+        SQLModel.metadata.create_all(engine)
+        return
+
+    if os.path.exists(DB_PATH):
+        os.chmod(DB_PATH, 0o600)
+
+    previous_umask = os.umask(0o177)
+    try:
+        _migrate_legacy_account_table()
+        SQLModel.metadata.create_all(engine)
+    finally:
+        os.umask(previous_umask)
+
+    if os.path.exists(DB_PATH):
+        os.chmod(DB_PATH, 0o600)
