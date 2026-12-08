@@ -163,6 +163,8 @@ Edit `.env` to set your Sure API credentials and folder paths. The main `.env` v
 | `API_KEY` | Sure API key with read/write access | `your-api-key` |
 | `WEB_BIND_ADDRESS` | Host IP to bind the dashboard to; `127.0.0.1` allows local access only | `127.0.0.1` |
 | `LOG_TRANSACTION_DETAILS` | Include transaction date, amount, merchant, and nature in worker logs; account IDs remain masked | `false` |
+| `PUID` | Numeric host user ID used by Docker containers | `1000` |
+| `PGID` | Numeric host group ID used by Docker containers | `1000` |
 
 By default, transaction details are omitted from logs. Set `LOG_TRANSACTION_DETAILS=true` in `.env` only when needed for troubleshooting. Source and Sure account IDs are always masked; only the last four characters are shown when available.
 API keys are redacted automatically from worker, CLI, web, HTTP, and traceback-style error text. This does not replace restricting file permissions or keeping `.env` private.
