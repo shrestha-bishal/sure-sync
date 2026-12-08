@@ -29,8 +29,6 @@ services:
       - PGID=${PGID:-1000}
       - DATA_PATH=/app/data
       - CONFIG_PATH=/app/config.yml
-      - WEB_USERNAME=${WEB_USERNAME:-}
-      - WEB_PASSWORD=${WEB_PASSWORD:-}
     ports:
       - "${WEB_BIND_ADDRESS:-127.0.0.1}:9000:8000"
     volumes:
