@@ -21,7 +21,10 @@ from core.config import (
 )
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse
-from web.routes.api import router as api_router
+from web.routes.api import (
+    SUPPORTED_UPLOAD_EXTENSIONS,
+    router as api_router,
+)
 from core.services.account_service import get_accounts
 from core.db import init_db
 from datetime import datetime
@@ -293,6 +296,7 @@ def home(request: Request):
             "recent_transactions": recent_transactions,
             "mapped_accounts": mapped_accounts,
             "sure_account_names": sure_account_names,
+            "supported_upload_extensions": SUPPORTED_UPLOAD_EXTENSIONS,
             "sure_api_error": sure_api_error,
             "auth_enabled": bool(WEB_USERNAME and WEB_PASSWORD),
         }

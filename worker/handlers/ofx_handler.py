@@ -21,6 +21,14 @@ class OFXHandler(FileSystemEventHandler):
 
         self._process(event.src_path)
 
+    def on_moved(self, event):
+        if event.is_directory:
+            return
+        if os.path.dirname(event.src_path) != os.path.dirname(event.dest_path):
+            return
+
+        self._process(event.dest_path)
+
     def _process(self, file_path):
         filename = os.path.basename(file_path)
 

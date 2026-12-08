@@ -213,6 +213,7 @@ The service will automatically process any OFX files in the **consume/** folder.
 
 ### Web Dashboard (optional)
 - Access the dashboard on the Docker host at `http://localhost:9000`.
+- Drag and drop OFX files anywhere on the dashboard to add them to the consume folder; uploads are limited to 25 MB, and unsupported formats or upload errors are shown in the dashboard.
 - The default `WEB_BIND_ADDRESS=127.0.0.1` restricts access to the Docker host. To allow remote access, set `WEB_BIND_ADDRESS=0.0.0.0` or a specific host IP in `.env`. Exposing it on other interfaces may make it reachable to your network; use an appropriate firewall or trusted network.
 - Use **Accounts** to edit mappings in `config.yml` (optional)
 - Dashboard also shows processing statistics and current app state
