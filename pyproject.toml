@@ -12,6 +12,7 @@ dynamic = ["dependencies"]
 
 [project.scripts]
 sure-sync = "sure_sync.cli:main"
+suresync = "sure_sync.cli:main"
 
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements.txt"] }
