@@ -219,6 +219,7 @@ The service will automatically process any OFX files in the **consume/** folder.
 
 For network exposure, set both `WEB_USERNAME` and `WEB_PASSWORD` to enable the sign-in page for the dashboard and protected `/api` routes. If `WEB_BIND_ADDRESS=0.0.0.0` is used without both values, the web server refuses to start. Leave authentication unset only when binding to `127.0.0.1` or another trusted loopback interface.
 
+<img width="1680" height="881" alt="image" src="https://github.com/user-attachments/assets/0a9b6ad1-4d56-4b05-96fe-a0663deb44e4" />
 <img width="1920" height="959" alt="Sure-Sync-Web-05-28-2026_03_23_PM" src="https://github.com/user-attachments/assets/5bac5e64-591e-4a7f-92a1-5229a31a1219" />
 <img width="1920" height="959" alt="image" src="https://github.com/user-attachments/assets/456ae7ba-5b36-4a21-9089-661a7b879de5" />
 <img width="1920" height="959" alt="image" src="https://github.com/user-attachments/assets/277b877f-c54f-434b-8e33-3a92b81305ca" />
