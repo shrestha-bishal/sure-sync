@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
+from core.helpers.logger import redact_secrets
+
 from dotenv import load_dotenv, set_key
 from platformdirs import user_config_path, user_data_path, user_downloads_path
 from requests.exceptions import RequestException
@@ -350,7 +352,7 @@ def _validate_config(paths) -> int:
 
     if errors:
         for error in errors:
-            print(f"ERROR: {error}", file=sys.stderr)
+            print(f"ERROR: {redact_secrets(error)}", file=sys.stderr)
         return 1
 
     print("Configuration is valid.")
@@ -449,7 +451,7 @@ def main(argv=None) -> int:
         RequestException,
         YAMLError,
     ) as error:
-        print(f"Error: {error}", file=sys.stderr)
+        print(f"Error: {redact_secrets(error)}", file=sys.stderr)
         return 1
 
 

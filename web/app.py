@@ -1,5 +1,6 @@
 import logging
 from pathlib import Path
+from core.helpers.logger import redact_secrets
 
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
@@ -46,7 +47,7 @@ def _sure_api_unavailable_message(error: Exception | None = None) -> str:
             "but remote account details are unavailable."
         )
     return (
-        f"Sure API is unavailable: {error}. You can still manage mappings, "
+        f"Sure API is unavailable: {redact_secrets(error)}. You can still manage mappings, "
         "but remote account details are unavailable."
     )
 

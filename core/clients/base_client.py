@@ -1,4 +1,5 @@
 import requests
+from core.helpers.logger import redact_secrets
 
 class BaseClient:
     def __init__(self, base_url, api_key):
@@ -13,14 +14,24 @@ class BaseClient:
         return headers
     
     def get(self, path, params=None):
-        res = requests.get(
-            f"{self.base_url}{path}",
-            headers=self._headers(),
-            params=params,
-            timeout=10
-        )
+        try:
+            res = requests.get(
+                f"{self.base_url}{path}",
+                headers=self._headers(),
+                params=params,
+                timeout=10
+            )
+        except requests.RequestException as error:
+            raise requests.RequestException(redact_secrets(error)) from error
 
-        res.raise_for_status()
+        try:
+            res.raise_for_status()
+        except requests.HTTPError as error:
+            raise requests.HTTPError(
+                redact_secrets(error),
+                response=error.response,
+                request=error.request,
+            ) from error
 
         if not res.content:
             return {}
@@ -31,12 +42,22 @@ class BaseClient:
             return res.text
         
     def post(self, path, json=None):
-        res = requests.post(
-            f"{self.base_url}{path}",
-            headers=self._headers(),
-            json=json,
-            timeout=10,
-        )
+        try:
+            res = requests.post(
+                f"{self.base_url}{path}",
+                headers=self._headers(),
+                json=json,
+                timeout=10,
+            )
+        except requests.RequestException as error:
+            raise requests.RequestException(redact_secrets(error)) from error
 
-        res.raise_for_status()
+        try:
+            res.raise_for_status()
+        except requests.HTTPError as error:
+            raise requests.HTTPError(
+                redact_secrets(error),
+                response=error.response,
+                request=error.request,
+            ) from error
         return res.json()

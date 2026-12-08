@@ -165,6 +165,7 @@ Edit `.env` to set your Sure API credentials and folder paths. The main `.env` v
 | `LOG_TRANSACTION_DETAILS` | Include transaction date, amount, merchant, and nature in worker logs; account IDs remain masked | `false` |
 
 By default, transaction details are omitted from logs. Set `LOG_TRANSACTION_DETAILS=true` in `.env` only when needed for troubleshooting. Source and Sure account IDs are always masked; only the last four characters are shown when available.
+API keys are redacted automatically from worker, CLI, web, HTTP, and traceback-style error text. This does not replace restricting file permissions or keeping `.env` private.
 
 > To generate an API key in ~~Maybe~~ Sure, navigate to **Accounts > Settings > API Key**, select **Create New Key**, choose **Read / Write** permissions, and save the generated API key and copy the API base URL up to `/api/v1/`.
 
