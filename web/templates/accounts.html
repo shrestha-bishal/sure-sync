@@ -8,6 +8,11 @@
             <i class="fa-solid fa-arrow-left"></i>
             <span>Back to Dashboard</span>
         </a>
+        {% if auth_enabled %}
+            <form method="post" action="/logout" class="accounts-logout-form">
+                <button type="submit" class="logout-link">Sign out</button>
+            </form>
+        {% endif %}
     </nav>
 
     {% if sure_api_error %}
@@ -52,7 +57,7 @@
                                 <span
                                     class="meta-pill sure-account-name"
                                     data-sure-account-id="{{ account.sure_account_id }}"
-                                >{{ sure_account_names.get(account.sure_account_id | string, '') }}</span>
+                                >{{ sure_account_names.get(account.sure_account_id | string, 'Sure account unavailable') }}</span>
                                 </span>
 
                                 <span class="meta-separator">•</span>

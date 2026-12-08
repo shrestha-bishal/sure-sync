@@ -162,6 +162,8 @@ Edit `.env` to set your Sure API credentials and folder paths. The main `.env` v
 | `API_URL` | Sure API base URL | `http://host.docker.internal:3000/api/v1/` |
 | `API_KEY` | Sure API key with read/write access | `your-api-key` |
 | `WEB_BIND_ADDRESS` | Host IP to bind the dashboard to; `127.0.0.1` allows local access only | `127.0.0.1` |
+| `WEB_USERNAME` | Optional dashboard sign-in username; requires `WEB_PASSWORD` | `admin` |
+| `WEB_PASSWORD` | Optional dashboard sign-in password; requires `WEB_USERNAME` | `change-me` |
 | `LOG_TRANSACTION_DETAILS` | Include transaction date, amount, merchant, and nature in worker logs; account IDs remain masked | `false` |
 | `PUID` | Numeric host user ID used by Docker containers | `1000` |
 | `PGID` | Numeric host group ID used by Docker containers | `1000` |
@@ -214,6 +216,8 @@ The service will automatically process any OFX files in the **consume/** folder.
 - The default `WEB_BIND_ADDRESS=127.0.0.1` restricts access to the Docker host. To allow remote access, set `WEB_BIND_ADDRESS=0.0.0.0` or a specific host IP in `.env`. Exposing it on other interfaces may make it reachable to your network; use an appropriate firewall or trusted network.
 - Use **Accounts** to edit mappings in `config.yml` (optional)
 - Dashboard also shows processing statistics and current app state
+
+For network exposure, set both `WEB_USERNAME` and `WEB_PASSWORD` to enable the sign-in page for the dashboard and protected `/api` routes. If `WEB_BIND_ADDRESS=0.0.0.0` is used without both values, the web server refuses to start. Leave authentication unset only when binding to `127.0.0.1` or another trusted loopback interface.
 
 <img width="1920" height="959" alt="Sure-Sync-Web-05-28-2026_03_23_PM" src="https://github.com/user-attachments/assets/5bac5e64-591e-4a7f-92a1-5229a31a1219" />
 <img width="1920" height="959" alt="image" src="https://github.com/user-attachments/assets/456ae7ba-5b36-4a21-9089-661a7b879de5" />

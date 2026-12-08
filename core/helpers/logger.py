@@ -12,7 +12,8 @@ _REDACTED = "[REDACTED]"
 def redact_secrets(value) -> str:
     text = str(value)
     api_key = os.environ.get("API_KEY", "").strip()
-    secrets = [api_key] if api_key else []
+    web_password = os.environ.get("WEB_PASSWORD", "").strip()
+    secrets = [secret for secret in (api_key, web_password) if secret]
 
     try:
         from core.config import API_KEY

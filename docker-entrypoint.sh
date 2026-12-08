@@ -18,6 +18,15 @@ case "$pgid" in
         ;;
 esac
 
+mkdir -p /app/consume "$data_path"
+mkdir -p /app/consume/processed /app/consume/failed
+
+config_directory="$(dirname /app/config.yml)"
+mkdir -p "$config_directory"
+if [ ! -f /app/config.yml ]; then
+    printf "accounts: []\n" > /app/config.yml
+fi
+
 for file in /app/.env /app/config.yml "$data_path/sure-sync.db"; do
     if [ -f "$file" ]; then
         chmod 600 "$file"
@@ -26,6 +35,7 @@ for file in /app/.env /app/config.yml "$data_path/sure-sync.db"; do
 done
 
 if [ "$puid" != "0" ] || [ "$pgid" != "0" ]; then
+    chown "$puid:$pgid" /app
     for directory in /app/consume "$data_path" /app/config.yml; do
         if [ -e "$directory" ]; then
             chown -R "$puid:$pgid" "$directory"

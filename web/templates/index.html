@@ -44,10 +44,17 @@
                 </div>
             </div>
 
-            <a href="/settings" class="settings-link">
-                <i class="fa-solid fa-gear"></i>
-                <span>Accounts</span>
-            </a>
+            <div class="topbar-actions">
+                <a href="/settings" class="settings-link">
+                    <i class="fa-solid fa-gear"></i>
+                    <span>Accounts</span>
+                </a>
+                {% if auth_enabled %}
+                    <form method="post" action="/logout">
+                        <button type="submit" class="logout-link">Sign out</button>
+                    </form>
+                {% endif %}
+            </div>
         </div>
 
         {% if sure_api_error %}
@@ -77,7 +84,7 @@
                                         class="meta-pill sure-account-name"
                                         data-sure-account-id="{{ account.sure_account_id }}"
                                     >
-                                        Sure account ID {{ account.sure_account_id }}
+                                        {{ sure_account_names.get(account.sure_account_id | string, 'Sure account unavailable') }}
                                     </span>
 
                                     <span class="meta-separator">•</span>
