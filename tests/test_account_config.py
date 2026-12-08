@@ -166,6 +166,24 @@ class AccountConfigTests(unittest.TestCase):
         self.assertEqual(account_config.load_accounts(), [account])
         self.assertEqual(os.listdir(self.temp_dir.name), ["config.yml"])
 
+    def test_save_falls_back_when_temporary_file_creation_is_denied(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            bank_id=None,
+        )
+
+        with patch.object(
+            account_config.tempfile,
+            "NamedTemporaryFile",
+            side_effect=PermissionError(errno.EACCES, "permission denied"),
+        ):
+            account_config.save_accounts([account])
+
+        self.assertEqual(account_config.load_accounts(), [account])
+
     def test_account_mapping_crud_uses_source_account_ref(self):
         account = Account(
             sure_account_id="42",
@@ -271,6 +289,50 @@ class AccountConfigTests(unittest.TestCase):
         self.assertIn("Sure API is not configured", dashboard.body.decode())
         self.assertIn('name="sure_account_id"', settings.body.decode())
         self.assertIn('type="text"', settings.body.decode())
+
+    def test_dashboard_displays_sure_account_name(self):
+        from unittest.mock import Mock
+
+        from web import app as web_app
+
+        account_config.save_accounts([
+            Account(
+                sure_account_id="42",
+                bank_name="Example Bank",
+                account_id="123456789",
+                account_name="Everyday",
+                bank_id=None,
+            )
+        ])
+
+        request = Request({
+            "type": "http",
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": "/",
+            "raw_path": b"/",
+            "query_string": b"",
+            "headers": [],
+            "server": ("testserver", 80),
+            "client": ("testclient", 123),
+        })
+        sure_client = Mock()
+        sure_client.get_accounts.return_value = [{
+            "id": "42",
+            "name": "Transaction Account",
+            "currency": "AUD",
+        }]
+        sure_client.get_transactions.return_value = {"transactions": []}
+
+        with patch.object(web_app, "api_client", sure_client):
+            dashboard = web_app.home(request)
+            settings = web_app.accounts(request)
+
+        for response in (dashboard, settings):
+            body = response.body.decode()
+            self.assertIn("Transaction Account (AUD)", body)
+            self.assertNotIn("Sure account ID 42", body)
 
     def test_legacy_account_table_is_exported_and_removed(self):
         test_engine = self._create_legacy_engine(

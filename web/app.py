@@ -233,6 +233,14 @@ def home(request: Request):
     sure_accounts, sure_api_error = _fetch_sure_accounts()
     accounts = get_accounts()
     sure_account_ids = {str(account["id"]) for account in sure_accounts}
+    sure_account_names = {
+        str(account["id"]): (
+            f'{account["name"]} ({account["currency"]})'
+            if account.get("currency")
+            else str(account["name"])
+        )
+        for account in sure_accounts
+    }
     filtered_accounts = accounts if sure_api_error else [
         account
         for account in accounts
@@ -284,6 +292,7 @@ def home(request: Request):
             "filtered_accounts": filtered_accounts,
             "recent_transactions": recent_transactions,
             "mapped_accounts": mapped_accounts,
+            "sure_account_names": sure_account_names,
             "sure_api_error": sure_api_error,
             "auth_enabled": bool(WEB_USERNAME and WEB_PASSWORD),
         }
@@ -298,13 +307,17 @@ def accounts(request: Request):
     sure_accounts, sure_api_error = _fetch_sure_accounts()
     accounts = get_accounts()
     sure_account_names = {
-        str(account["id"]): account["name"]
+        str(account["id"]): (
+            f'{account["name"]} ({account["currency"]})'
+            if account.get("currency")
+            else str(account["name"])
+        )
         for account in sure_accounts
     }
     for account in accounts:
         sure_account_names.setdefault(
             account.sure_account_id,
-            f"Sure account ID {account.sure_account_id}",
+            "Sure account unavailable",
         )
     return templates.TemplateResponse(
         request=request,

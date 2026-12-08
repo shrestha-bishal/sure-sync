@@ -22,6 +22,7 @@ class DockerPermissionTests(unittest.TestCase):
         self.assertIn('puid="${PUID:-1000}"', entrypoint)
         self.assertIn('pgid="${PGID:-1000}"', entrypoint)
         self.assertIn('exec gosu "$puid:$pgid" "$@"', entrypoint)
+        self.assertIn('chown "$puid:$pgid" /app', entrypoint)
         self.assertIn(
             'printf "accounts: []\\n" > /app/config.yml',
             entrypoint,

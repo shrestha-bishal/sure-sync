@@ -35,6 +35,7 @@ for file in /app/.env /app/config.yml "$data_path/sure-sync.db"; do
 done
 
 if [ "$puid" != "0" ] || [ "$pgid" != "0" ]; then
+    chown "$puid:$pgid" /app
     for directory in /app/consume "$data_path" /app/config.yml; do
         if [ -e "$directory" ]; then
             chown -R "$puid:$pgid" "$directory"
