@@ -6,7 +6,11 @@ from unittest.mock import Mock, patch
 from core.clients.transactions_client import TransactionsClient
 from core.helpers.live_dashboard import LiveWorkerDashboard
 from core.models.creation_result import CreationResult
-from core.helpers.logger import mask_account_ref, mask_identifier
+from core.helpers.logger import (
+    mask_account_ref,
+    mask_identifier,
+    redact_secrets,
+)
 from core.models.account import Account
 from core.models.transaction import Transaction
 from worker.processors.ofx_processor import OFXProcessor
@@ -28,6 +32,34 @@ class LoggingPrivacyTests(unittest.TestCase):
             "transaction": {"notes": "Sensitive API response"}
         }
         self.client = TransactionsClient(self.base)
+
+    def test_api_key_is_scrubbed_from_logs_and_exception_text(self):
+        api_key = "super-secret-api-key"
+        with patch.dict(
+            "os.environ",
+            {"API_KEY": api_key},
+            clear=False,
+        ):
+            self.assertEqual(
+                redact_secrets(
+                    f"Request failed for API_KEY={api_key}"
+                ),
+                "Request failed for API_KEY=[REDACTED]",
+            )
+            self.assertNotIn(
+                api_key,
+                redact_secrets(
+                    RuntimeError(
+                        f"Unexpected HTTP traceback with key {api_key}"
+                    )
+                ),
+            )
+            from urllib.parse import quote
+
+            self.assertNotIn(
+                quote(api_key),
+                redact_secrets(f"Authorization failed: {quote(api_key)}"),
+            )
 
     def test_source_reference_masks_both_ids_and_null_bank_id(self):
         self.assertEqual(

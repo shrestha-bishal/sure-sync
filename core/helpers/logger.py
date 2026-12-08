@@ -1,7 +1,54 @@
 from contextlib import contextmanager
 from datetime import datetime
+import os
+import re
+import logging
+from urllib.parse import quote
 
 _log_sink = None
+_REDACTED = "[REDACTED]"
+
+
+def redact_secrets(value) -> str:
+    text = str(value)
+    api_key = os.environ.get("API_KEY", "").strip()
+    secrets = [api_key] if api_key else []
+
+    try:
+        from core.config import API_KEY
+
+        if API_KEY:
+            secrets.append(API_KEY)
+    except Exception:
+        pass
+
+    for secret in dict.fromkeys(filter(None, secrets)):
+        text = text.replace(secret, _REDACTED)
+        text = text.replace(quote(secret, safe=""), _REDACTED)
+
+    text = re.sub(
+        r"(?i)\b(API[_-]?KEY|X-Api-Key)(?:\s*[:=]\s*|\s+)"
+        r"[\"']?([A-Za-z0-9._~+/=-]+)[\"']?",
+        lambda match: f"{match.group(1)}={_REDACTED}",
+        text,
+    )
+    return text
+
+
+class SecretRedactionFilter(logging.Filter):
+    def filter(self, record):
+        record.msg = redact_secrets(record.getMessage())
+        record.args = ()
+        if record.exc_text:
+            record.exc_text = redact_secrets(record.exc_text)
+        return True
+
+
+_secret_filter = SecretRedactionFilter()
+_root_logger = logging.getLogger()
+_root_logger.addFilter(_secret_filter)
+for _handler in _root_logger.handlers:
+    _handler.addFilter(_secret_filter)
 
 
 def mask_identifier(value: str | int | None) -> str:
@@ -21,7 +68,10 @@ def mask_account_ref(
 
 
 def log(msg):
-    line = f"{datetime.now().isoformat(timespec='seconds')} | {msg}"
+    line = (
+        f"{datetime.now().isoformat(timespec='seconds')} | "
+        f"{redact_secrets(msg)}"
+    )
     if _log_sink is None:
         print(line, flush=True)
     else:
