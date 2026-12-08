@@ -22,6 +22,18 @@ class DockerPermissionTests(unittest.TestCase):
         self.assertIn('puid="${PUID:-1000}"', entrypoint)
         self.assertIn('pgid="${PGID:-1000}"', entrypoint)
         self.assertIn('exec gosu "$puid:$pgid" "$@"', entrypoint)
+        self.assertIn(
+            'printf "accounts: []\\n" > /app/config.yml',
+            entrypoint,
+        )
+
+    def test_dockerfile_copies_and_normalizes_entrypoint(self):
+        dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn(
+            "COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh",
+            dockerfile,
+        )
+        self.assertIn("sed -i 's/\\r$//' /usr/local/bin/docker-entrypoint.sh", dockerfile)
 
 
 if __name__ == "__main__":

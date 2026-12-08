@@ -44,10 +44,17 @@
                 </div>
             </div>
 
-            <a href="/settings" class="settings-link">
-                <i class="fa-solid fa-gear"></i>
-                <span>Accounts</span>
-            </a>
+            <div class="topbar-actions">
+                <a href="/settings" class="settings-link">
+                    <i class="fa-solid fa-gear"></i>
+                    <span>Accounts</span>
+                </a>
+                {% if auth_enabled %}
+                    <form method="post" action="/logout">
+                        <button type="submit" class="logout-link">Sign out</button>
+                    </form>
+                {% endif %}
+            </div>
         </div>
 
         {% if sure_api_error %}

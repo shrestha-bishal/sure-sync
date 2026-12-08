@@ -401,12 +401,15 @@ def _list_accounts():
 
 def _run_web(args):
     import uvicorn
-    from web.app import app
+    from web.app import validate_web_auth
 
     host = args.host or os.environ.get(
         "WEB_BIND_ADDRESS",
         DEFAULT_WEB_BIND_ADDRESS,
     )
+    validate_web_auth(host)
+    from web.app import app
+
     uvicorn.run(app, host=host, port=args.port)
 
 

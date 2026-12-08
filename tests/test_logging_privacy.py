@@ -37,7 +37,7 @@ class LoggingPrivacyTests(unittest.TestCase):
         api_key = "super-secret-api-key"
         with patch.dict(
             "os.environ",
-            {"API_KEY": api_key},
+            {"API_KEY": api_key, "WEB_PASSWORD": "dashboard-secret"},
             clear=False,
         ):
             self.assertEqual(
@@ -59,6 +59,10 @@ class LoggingPrivacyTests(unittest.TestCase):
             self.assertNotIn(
                 quote(api_key),
                 redact_secrets(f"Authorization failed: {quote(api_key)}"),
+            )
+            self.assertNotIn(
+                "dashboard-secret",
+                redact_secrets("Web config contained dashboard-secret"),
             )
 
     def test_source_reference_masks_both_ids_and_null_bank_id(self):
