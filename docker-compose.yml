@@ -2,10 +2,11 @@ services:
   worker:
     image: ghcr.io/shrestha-bishal/sure-sync-worker:latest
     container_name: sure-sync-worker
-    user: "0:0"
     env_file:
       - .env
     environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
       - CONSUME_PATH=/app/consume
       - PROCESSED_DIR=/app/consume/processed
       - FAILED_DIR=/app/consume/failed
@@ -24,6 +25,8 @@ services:
     env_file:
       - .env
     environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
       - DATA_PATH=/app/data
       - CONFIG_PATH=/app/config.yml
     ports:
