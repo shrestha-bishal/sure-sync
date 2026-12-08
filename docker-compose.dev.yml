@@ -13,6 +13,7 @@ services:
       - DATA_PATH=/app/data
       - CONFIG_PATH=/app/config.yml
     volumes:
+      - ./.env:/app/.env
       - "${CONSUME_PATH}:/app/consume"
       - "${DATA_PATH}:/app/data"
       - "${CONFIG_PATH:-./config.yml}:/app/config.yml"
@@ -31,6 +32,7 @@ services:
     ports:
       - "${WEB_BIND_ADDRESS:-127.0.0.1}:9000:8000"
     volumes:
+      - ./.env:/app/.env
       - "${DATA_PATH}:/app/data"
       - "${CONFIG_PATH:-./config.yml}:/app/config.yml"
     restart: unless-stopped
