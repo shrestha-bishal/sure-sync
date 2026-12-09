@@ -34,19 +34,27 @@ class ParserTests(unittest.TestCase):
                     self.assertEqual(parser.parse(filename), ["parsed"])
                     ofx_parser.parse.assert_called_with(filename)
 
-    def test_qfx_statement_parses_into_transactions(self):
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "statement.qfx"
-            path.write_text(QFX_SAMPLE, encoding="ascii")
+    def test_ofx_and_qfx_statements_parse_into_transactions(self):
+        samples = {
+            ".ofx": QFX_SAMPLE.replace("INTU.BID:3000\n", ""),
+            ".qfx": QFX_SAMPLE,
+        }
+        for extension, sample in samples.items():
+            with self.subTest(extension=extension):
+                with TemporaryDirectory() as directory:
+                    path = Path(directory) / f"statement{extension}"
+                    path.write_text(sample, encoding="ascii")
 
-            transactions = Parser().parse(str(path))
+                    transactions = Parser().parse(str(path))
 
-        self.assertEqual(len(transactions), 1)
-        self.assertEqual(transactions[0]["bank_id"], "123")
-        self.assertEqual(transactions[0]["account_id"], "987654")
-        self.assertEqual(transactions[0]["transaction_id"], "tx-1")
-        self.assertEqual(transactions[0]["description"], "")
-        self.assertEqual(transactions[0]["payee"], "Coffee")
+                self.assertEqual(len(transactions), 1)
+                self.assertEqual(transactions[0]["bank_id"], "123")
+                self.assertEqual(transactions[0]["account_id"], "987654")
+                self.assertEqual(transactions[0]["transaction_id"], "tx-1")
+                self.assertEqual(transactions[0]["type"], "debit")
+                self.assertEqual(str(transactions[0]["amount"]), "-1.25")
+                self.assertEqual(transactions[0]["description"], "")
+                self.assertEqual(transactions[0]["payee"], "Coffee")
 
 
 if __name__ == "__main__":
