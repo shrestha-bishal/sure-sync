@@ -49,15 +49,15 @@ The installed `suresync` command is an alias for `sure-sync`. Versioned releases
 The macOS executable is not signed or notarised, so Gatekeeper may block its first launch. Only proceed if you downloaded it from the official releases and verified its SHA-256 checksum. After trying to run it, use **System Settings → Privacy & Security → Open Anyway** to allow it, then run it again in Terminal. For example:
 
 ```bash
-shasum -a 256 -c sure-sync-v4.3.0-macos-arm64.tar.gz.sha256
-mkdir sure-sync-v4.3.0-macos-arm64
-tar -xzf sure-sync-v4.3.0-macos-arm64.tar.gz -C sure-sync-v4.3.0-macos-arm64
-cd sure-sync-v4.3.0-macos-arm64
+shasum -a 256 -c sure-sync-v4.4.0-macos-arm64.tar.gz.sha256
+mkdir sure-sync-v4.4.0-macos-arm64
+tar -xzf sure-sync-v4.4.0-macos-arm64.tar.gz -C sure-sync-v4.4.0-macos-arm64
+cd sure-sync-v4.4.0-macos-arm64
 ./sure-sync --help
 ./sure-sync config init
 ```
 
-Replace `macos-arm64` with `macos-x86_64` if that matches your Mac, and replace `v4.3.0` with the release tag. Download the archive and its `.sha256` file into the same folder before verifying.
+Replace `macos-arm64` with `macos-x86_64` if that matches your Mac, and replace `v4.4.0` with the release tag. Download the archive and its `.sha256` file into the same folder before verifying.
 
 `sure-sync config init` creates a shared configuration, environment, data, and OFX watch location. It shows the paths and asks for confirmation before creating missing files and folders; existing `config.yml` and `.env` files at those paths are preserved. The CLI, worker, and web dashboard use those same files. The native CLI defaults to `http://localhost:3000/api/v1/` when Sure is running on the same machine; change it during setup if your Sure API uses HTTPS or is hosted elsewhere. The Docker `.env` example uses `host.docker.internal` for container-to-host access.
 On POSIX systems, `config init` restricts `.env`, `config.yml`, and an existing `sure-sync.db` to mode `0600`; database initialization applies that mode to newly created databases too. The Docker entrypoint applies it to mounted `.env`, `config.yml`, and `sure-sync.db`. Windows access is controlled by ACLs; POSIX mode bits alone do not provide equivalent protection.
@@ -88,7 +88,7 @@ sure-sync --config /path/to/config.yml --env /path/to/.env --data /path/to/data 
 Use `sure-sync --help` or `<command> --help` for command options. Shell environment variables override matching `.env` values. API keys should be supplied through `.env` or the setup prompt, not command-line arguments.
 
 Version-tagged releases publish native executables for supported platforms alongside the Docker images.
-Tags containing `-alpha`, `-beta`, or `-rc` are published as GitHub prereleases. For example, push `v4.3.0-alpha.1` to publish an alpha build for testing; use a new suffix such as `v4.3.0-alpha.2` for a subsequent candidate.
+Tags containing `-alpha`, `-beta`, or `-rc` are published as GitHub prereleases. For example, push `v4.4.0-alpha.1` to publish an alpha build for testing; use a new suffix such as `v4.4.0-alpha.2` for a subsequent candidate.
 
 ### **Standalone Mode (worker)**: 
 Runs only the ingestion worker without the UI.
