@@ -167,31 +167,21 @@ class AccountConfigTests(unittest.TestCase):
             saved_config = yaml.safe_load(config_file)
         self.assertEqual(saved_config["csv_templates"], csv_templates)
 
-    def test_account_mapping_update_preserves_unsubmitted_csv_template(self):
+    def test_saving_csv_templates_preserves_account_mappings(self):
         account = Account(
             sure_account_id="42",
             bank_name="Example Bank",
             account_id="123456789",
             account_name="Everyday",
             bank_id=None,
-            csv_template="checking",
         )
         account_service.create_account(account)
 
-        updated = Account(
-            sure_account_id="43",
-            bank_name="Example Bank",
-            account_id="123456789",
-            account_name="Everyday",
-            bank_id=None,
-        )
-        self.assertTrue(
-            account_service.update_account(":123456789", updated)
-        )
-        self.assertEqual(
-            account_service.get_accounts()[0].csv_template,
-            "checking",
-        )
+        account_config.save_csv_templates({
+            "checking": {"filename_pattern": "checking-*.csv"},
+        })
+
+        self.assertEqual(account_service.get_accounts(), [account])
 
     def test_save_falls_back_when_replacing_a_mounted_config_file(self):
         account = Account(

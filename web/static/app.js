@@ -1,5 +1,10 @@
 const pollingInterval = 3000
 let editingAccountRef = null;
+let csvWizardFile = null;
+let csvWizardTemplates = {};
+let csvWizardAccounts = [];
+let csvWizardPreview = null;
+let csvWizardResolve = null;
 
 async function updateStats() {
     try {
@@ -197,6 +202,7 @@ async function responseErrorMessage(response, fallback) {
 
 document.addEventListener('DOMContentLoaded', () => {
     initializeDropUpload();
+    initializeCsvImportWizard();
 
     if (document.getElementById('files-processed')) {
         updateStats();
@@ -318,6 +324,17 @@ async function uploadDroppedFiles(files) {
 
     for (const file of files) {
         try {
+            if (file.name.toLowerCase().endsWith('.csv')) {
+                const result = await openCsvImportWizard(file);
+                if (result) {
+                    results.push(
+                        `${file.name}: uploaded using template ${result.csv_template}; ` +
+                        'processing starts when the worker is running.'
+                    );
+                }
+                continue;
+            }
+
             const response = await fetch(
                 `/api/uploads?filename=${encodeURIComponent(file.name)}`,
                 {
@@ -344,6 +361,457 @@ async function uploadDroppedFiles(files) {
 
     status.classList.add(hasErrors ? 'has-error' : 'has-success');
     status.textContent = results.join('\n');
+}
+
+function initializeCsvImportWizard() {
+    const dialog = document.getElementById('csv-import-modal');
+    const form = document.getElementById('csv-import-form');
+    if (!dialog || !form) return;
+
+    document.getElementById('csv-import-cancel').addEventListener(
+        'click',
+        () => finishCsvImportWizard(null)
+    );
+    document.getElementById('csv-refresh-preview').addEventListener(
+        'click',
+        refreshCsvPreview
+    );
+    document.getElementById('csv-template-existing').addEventListener(
+        'change',
+        event => loadCsvTemplate(event.target.value)
+    );
+    document.getElementById('csv-column-account').addEventListener(
+        'change',
+        refreshCsvPreview
+    );
+    document.getElementById('csv-amount-mode').addEventListener(
+        'change',
+        updateCsvAmountFields
+    );
+    form.addEventListener('submit', submitCsvImport);
+    dialog.addEventListener('click', event => {
+        if (event.target === dialog) finishCsvImportWizard(null);
+    });
+}
+
+function openCsvImportWizard(file) {
+    const dialog = document.getElementById('csv-import-modal');
+    if (!dialog) return Promise.reject(new Error('CSV import dialog is unavailable.'));
+
+    csvWizardFile = file;
+    csvWizardPreview = null;
+    document.getElementById('csv-import-filename').textContent = file.name;
+    document.getElementById('csv-import-error').hidden = true;
+    document.getElementById('csv-import-form').reset();
+    document.getElementById('csv-template-existing').innerHTML =
+        '<option value="">Create a new template</option>';
+    document.getElementById('csv-account-mappings').replaceChildren();
+    document.getElementById('csv-preview').replaceChildren();
+    document.getElementById('csv-template-name').value =
+        file.name.replace(/\.csv$/i, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+    updateCsvAmountFields();
+    dialog.style.display = 'flex';
+
+    return new Promise(resolve => {
+        csvWizardResolve = resolve;
+        loadCsvWizardOptions().catch(error => showCsvImportError(error.message));
+    });
+}
+
+async function loadCsvWizardOptions() {
+    const [templatesResponse, accountsResponse] = await Promise.all([
+        fetch('/api/csv-templates'),
+        fetch('/api/accounts')
+    ]);
+    if (!templatesResponse.ok) {
+        throw new Error(await responseErrorMessage(
+            templatesResponse,
+            'Unable to load CSV templates.'
+        ));
+    }
+    if (!accountsResponse.ok) {
+        throw new Error(await responseErrorMessage(
+            accountsResponse,
+            'Unable to load configured accounts.'
+        ));
+    }
+
+    const templateData = await templatesResponse.json();
+    csvWizardTemplates = templateData.templates || {};
+    csvWizardAccounts = (await accountsResponse.json()).map(account => ({
+        ref: account.account_ref,
+        label: `${account.account_name} (${account.bank_name})`
+    }));
+
+    const selector = document.getElementById('csv-template-existing');
+    Object.keys(csvWizardTemplates).sort().forEach(name => {
+        const option = document.createElement('option');
+        option.value = name;
+        option.textContent = name;
+        selector.appendChild(option);
+    });
+
+    if (!csvWizardAccounts.length) {
+        throw new Error('Add account mappings before importing CSV files.');
+    }
+    await refreshCsvPreview();
+}
+
+function setCsvSelectValue(select, value, optional = false) {
+    select.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = optional ? 'Not mapped' : 'Choose a column';
+    select.appendChild(placeholder);
+    (csvWizardPreview?.columns || []).forEach(header => {
+        const option = document.createElement('option');
+        option.value = header;
+        option.textContent = header;
+        select.appendChild(option);
+    });
+    if (value && Array.from(select.options).some(option => option.value === value)) {
+        select.value = value;
+    } else if (optional) {
+        select.value = '';
+    }
+}
+
+function populateCsvColumnSelects(preferred = {}) {
+    setCsvSelectValue(
+        document.getElementById('csv-column-date'),
+        preferred.date
+    );
+    setCsvSelectValue(
+        document.getElementById('csv-column-description'),
+        preferred.description
+    );
+    setCsvSelectValue(
+        document.getElementById('csv-column-account'),
+        preferred.account
+    );
+    setCsvSelectValue(
+        document.getElementById('csv-column-currency'),
+        preferred.currency,
+        true
+    );
+    setCsvSelectValue(
+        document.getElementById('csv-column-id'),
+        preferred.id,
+        true
+    );
+    setCsvSelectValue(
+        document.getElementById('csv-column-amount'),
+        preferred.amount
+    );
+    setCsvSelectValue(
+        document.getElementById('csv-column-debit'),
+        preferred.debit
+    );
+    setCsvSelectValue(
+        document.getElementById('csv-column-credit'),
+        preferred.credit
+    );
+}
+
+function renderCsvPreview(preview) {
+    const container = document.getElementById('csv-preview');
+    container.replaceChildren();
+    const table = document.createElement('table');
+    const head = document.createElement('tr');
+    preview.columns.forEach(column => {
+        const cell = document.createElement('th');
+        cell.textContent = column;
+        head.appendChild(cell);
+    });
+    const thead = document.createElement('thead');
+    thead.appendChild(head);
+    table.appendChild(thead);
+
+    const body = document.createElement('tbody');
+    preview.sample_rows.forEach(values => {
+        const row = document.createElement('tr');
+        preview.columns.forEach((column, index) => {
+            const cell = document.createElement('td');
+            cell.textContent = values[index] || '';
+            row.appendChild(cell);
+        });
+        body.appendChild(row);
+    });
+    table.appendChild(body);
+    container.appendChild(table);
+}
+
+function renderCsvAccountMappings(values, existingMappings = {}) {
+    const container = document.getElementById('csv-account-mappings');
+    container.replaceChildren();
+    if (!values.length) {
+        container.textContent =
+            'Choose an account identifier column and preview the file to map its values.';
+        return;
+    }
+
+    values.forEach(csvValue => {
+        const row = document.createElement('div');
+        row.className = 'csv-account-mapping-row';
+        const label = document.createElement('span');
+        label.textContent = csvValue;
+
+        const select = document.createElement('select');
+        select.dataset.csvAccountValue = csvValue;
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = 'Select configured account';
+        select.appendChild(placeholder);
+        csvWizardAccounts.forEach(account => {
+            const option = document.createElement('option');
+            option.value = account.ref;
+            option.textContent = account.label;
+            select.appendChild(option);
+        });
+        select.value = existingMappings[csvValue] || '';
+
+        row.append(label, select);
+        container.appendChild(row);
+    });
+}
+
+async function refreshCsvPreview() {
+    if (!csvWizardFile) return;
+    const params = new URLSearchParams({
+        filename: csvWizardFile.name,
+        encoding: document.getElementById('csv-encoding').value,
+        delimiter: document.getElementById('csv-delimiter').value,
+        skip_rows: document.getElementById('csv-skip-rows').value || '0'
+    });
+    const accountColumn = document.getElementById('csv-column-account').value;
+    if (accountColumn) params.set('account_column', accountColumn);
+
+    try {
+        const response = await fetch(`/api/csv-preview?${params}`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/octet-stream'},
+            body: csvWizardFile
+        });
+        if (!response.ok) {
+            throw new Error(await responseErrorMessage(
+                response,
+                'Unable to preview CSV.'
+            ));
+        }
+
+        const previousColumns = {
+            date: document.getElementById('csv-column-date').value,
+            description: document.getElementById('csv-column-description').value,
+            account: accountColumn,
+            currency: document.getElementById('csv-column-currency').value,
+            id: document.getElementById('csv-column-id').value,
+            amount: document.getElementById('csv-column-amount').value,
+            debit: document.getElementById('csv-column-debit').value,
+            credit: document.getElementById('csv-column-credit').value
+        };
+        csvWizardPreview = await response.json();
+        if (!document.getElementById('csv-delimiter').value) {
+            document.getElementById('csv-delimiter').value = csvWizardPreview.delimiter;
+        }
+        populateCsvColumnSelects(previousColumns);
+        renderCsvPreview(csvWizardPreview);
+        renderCsvAccountMappings(
+            csvWizardPreview.account_values,
+            getExistingCsvAccountMappings()
+        );
+        document.getElementById('csv-import-error').hidden = true;
+    } catch (error) {
+        showCsvImportError(error.message || 'Unable to preview CSV.');
+    }
+}
+
+function getExistingCsvAccountMappings() {
+    const templateName = document.getElementById('csv-template-name').value.trim();
+    return csvWizardTemplates[templateName]?.account_mappings || {};
+}
+
+function loadCsvTemplate(name) {
+    const template = csvWizardTemplates[name];
+    if (!template) {
+        document.getElementById('csv-template-name').value =
+            csvWizardFile.name.replace(/\.csv$/i, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+        document.getElementById('csv-filename-pattern').value = '';
+        document.getElementById('csv-delimiter').value = '';
+        document.getElementById('csv-encoding').value = 'utf-8-sig';
+        document.getElementById('csv-skip-rows').value = '0';
+        document.getElementById('csv-date-format').value = '%d/%m/%Y';
+        document.getElementById('csv-default-currency').value = '';
+        document.getElementById('csv-decimal-separator').value = '.';
+        document.getElementById('csv-thousands-separator').value = 'auto';
+        document.getElementById('csv-amount-mode').value = 'single';
+        document.getElementById('csv-positive-is').value = 'income';
+        updateCsvAmountFields();
+        refreshCsvPreview();
+        return;
+    }
+
+    document.getElementById('csv-template-name').value = name;
+    document.getElementById('csv-filename-pattern').value =
+        template.filename_pattern || '';
+    document.getElementById('csv-delimiter').value = template.delimiter || ',';
+    document.getElementById('csv-encoding').value = template.encoding || 'utf-8-sig';
+    document.getElementById('csv-skip-rows').value = String(template.skip_rows || 0);
+    document.getElementById('csv-date-format').value = template.date_format || '';
+    document.getElementById('csv-default-currency').value = template.currency || '';
+    document.getElementById('csv-decimal-separator').value =
+        template.decimal_separator || '.';
+    document.getElementById('csv-thousands-separator').value =
+        template.thousands_separator === undefined
+            ? 'auto'
+            : template.thousands_separator;
+    const columns = template.columns || {};
+    const amount = template.amount || {};
+    const isSplitAmount = Boolean(amount.debit_column || amount.credit_column);
+    document.getElementById('csv-amount-mode').value =
+        isSplitAmount ? 'debit-credit' : 'single';
+    document.getElementById('csv-positive-is').value =
+        amount.positive_is || 'income';
+    populateCsvColumnSelects({
+        date: columns.date,
+        description: columns.description,
+        account: columns.account,
+        currency: columns.currency,
+        id: columns.id,
+        amount: amount.column,
+        debit: amount.debit_column,
+        credit: amount.credit_column
+    });
+    updateCsvAmountFields();
+    refreshCsvPreview();
+}
+
+function updateCsvAmountFields() {
+    const split = document.getElementById('csv-amount-mode')?.value === 'debit-credit';
+    const singleFields = document.getElementById('csv-single-amount-fields');
+    const splitFields = document.getElementById('csv-split-amount-fields');
+    if (!singleFields || !splitFields) return;
+    singleFields.hidden = split;
+    splitFields.hidden = !split;
+    document.getElementById('csv-column-amount').required = !split;
+    document.getElementById('csv-column-debit').required = split;
+    document.getElementById('csv-column-credit').required = split;
+}
+
+function showCsvImportError(message) {
+    const error = document.getElementById('csv-import-error');
+    error.textContent = message;
+    error.hidden = false;
+}
+
+function finishCsvImportWizard(result) {
+    const dialog = document.getElementById('csv-import-modal');
+    if (dialog) dialog.style.display = 'none';
+    const resolve = csvWizardResolve;
+    csvWizardResolve = null;
+    csvWizardFile = null;
+    if (resolve) resolve(result);
+}
+
+async function submitCsvImport(event) {
+    event.preventDefault();
+    const submitButton = document.getElementById('csv-import-submit');
+    submitButton.disabled = true;
+    try {
+        const name = document.getElementById('csv-template-name').value.trim();
+        if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name)) {
+            throw new Error('Template name must use letters, numbers, hyphens, or underscores.');
+        }
+        if (!csvWizardPreview) {
+            throw new Error('Preview the CSV before saving the template.');
+        }
+        const accountMappings = {
+            ...getExistingCsvAccountMappings()
+        };
+        document.querySelectorAll('[data-csv-account-value]').forEach(select => {
+            if (!select.value) {
+                throw new Error(`Map CSV account value "${select.dataset.csvAccountValue}".`);
+            }
+            accountMappings[select.dataset.csvAccountValue] = select.value;
+        });
+
+        const columns = {
+            date: document.getElementById('csv-column-date').value,
+            description: document.getElementById('csv-column-description').value,
+            account: document.getElementById('csv-column-account').value,
+            currency: document.getElementById('csv-column-currency').value || null,
+            id: document.getElementById('csv-column-id').value || null
+        };
+        const currency = document.getElementById('csv-default-currency').value.trim();
+        if (!columns.currency && !currency) {
+            throw new Error('Choose a currency column or enter a default currency.');
+        }
+
+        const split = document.getElementById('csv-amount-mode').value === 'debit-credit';
+        const amount = split
+            ? {
+                debit_column: document.getElementById('csv-column-debit').value,
+                credit_column: document.getElementById('csv-column-credit').value
+            }
+            : {
+                column: document.getElementById('csv-column-amount').value,
+                positive_is: document.getElementById('csv-positive-is').value
+            };
+        const delimiter = document.getElementById('csv-delimiter').value
+            || csvWizardPreview.delimiter;
+        const template = {
+            filename_pattern:
+                document.getElementById('csv-filename-pattern').value.trim() || null,
+            delimiter,
+            encoding: document.getElementById('csv-encoding').value,
+            skip_rows: Number(document.getElementById('csv-skip-rows').value),
+            date_format: document.getElementById('csv-date-format').value.trim(),
+            decimal_separator:
+                document.getElementById('csv-decimal-separator').value,
+            currency: currency || null,
+            columns,
+            amount,
+            account_mappings: accountMappings
+        };
+        const thousandsSeparator =
+            document.getElementById('csv-thousands-separator').value;
+        if (thousandsSeparator !== 'auto') {
+            template.thousands_separator = thousandsSeparator;
+        }
+
+        const saveResponse = await fetch('/api/csv-templates', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({name, template})
+        });
+        if (!saveResponse.ok) {
+            throw new Error(await responseErrorMessage(
+                saveResponse,
+                'Unable to save CSV template.'
+            ));
+        }
+        csvWizardTemplates[name] = template;
+
+        const uploadParams = new URLSearchParams({
+            filename: csvWizardFile.name,
+            csv_template: name
+        });
+        const uploadResponse = await fetch(`/api/uploads?${uploadParams}`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/octet-stream'},
+            body: csvWizardFile
+        });
+        if (!uploadResponse.ok) {
+            throw new Error(await responseErrorMessage(
+                uploadResponse,
+                'CSV upload failed.'
+            ));
+        }
+        finishCsvImportWizard(await uploadResponse.json());
+    } catch (error) {
+        showCsvImportError(error.message || 'Unable to import CSV.');
+    } finally {
+        submitButton.disabled = false;
+    }
 }
 
 function openModal() {

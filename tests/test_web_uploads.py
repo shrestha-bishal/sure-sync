@@ -8,8 +8,11 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from starlette.requests import Request
 
+from core import account_config
+from core.models.account import Account
 from web.routes import api as web_api
 from worker.handlers.transaction_file_handler import TransactionFileHandler
+from worker.parsers.csv_parser import CsvParser, csv_metadata_path
 
 
 def _request_with_body(body, headers=()):
@@ -77,15 +80,109 @@ class WebUploadTests(unittest.TestCase):
 
     def test_upload_rejects_unsupported_extensions(self):
         with tempfile.TemporaryDirectory() as consume_dir:
+            request = _request_with_body(b"PDF contents")
+            with (
+                patch.object(web_api, "CONSUME_PATH", consume_dir),
+                self.assertRaises(HTTPException) as error,
+            ):
+                asyncio.run(web_api.upload_file(request, filename="statement.pdf"))
+
+            self.assertEqual(error.exception.status_code, 415)
+            self.assertEqual(os.listdir(consume_dir), [])
+
+    def test_csv_upload_requires_a_template(self):
+        with tempfile.TemporaryDirectory() as consume_dir:
             request = _request_with_body(b"CSV contents")
             with (
                 patch.object(web_api, "CONSUME_PATH", consume_dir),
                 self.assertRaises(HTTPException) as error,
             ):
-                asyncio.run(web_api.upload_file(request, filename="statement.csv"))
+                asyncio.run(
+                    web_api.upload_file(request, filename="checking.csv")
+                )
 
-            self.assertEqual(error.exception.status_code, 415)
+            self.assertEqual(error.exception.status_code, 422)
             self.assertEqual(os.listdir(consume_dir), [])
+
+    def test_csv_preview_and_upload_use_reusable_template_account_mapping(self):
+        with tempfile.TemporaryDirectory() as root:
+            config_path = os.path.join(root, "config.yml")
+            account = Account(
+                sure_account_id="sure-123",
+                bank_name="Example Bank",
+                account_id="123456",
+                account_name="Checking",
+                bank_id="example-bank",
+            )
+            template = {
+                "filename_pattern": "checking-*.csv",
+                "delimiter": ",",
+                "encoding": "utf-8-sig",
+                "skip_rows": 0,
+                "date_format": "%Y-%m-%d",
+                "currency": "AUD",
+                "columns": {
+                    "date": "Date",
+                    "description": "Description",
+                    "account": "Account",
+                    "id": None,
+                },
+                "amount": {
+                    "column": "Amount",
+                    "positive_is": "income",
+                },
+                "account_mappings": {
+                    "123456": "example-bank:123456",
+                },
+            }
+            csv_body = (
+                b"Date,Description,Amount,Account\n"
+                b"2026-06-01,Coffee,-12.50,123456\n"
+            )
+            with patch.object(account_config, "CONFIG_PATH", config_path):
+                account_config.save_accounts([account])
+                saved_template = asyncio.run(
+                    web_api.save_csv_template({
+                        "name": "example-bank",
+                        "template": template,
+                    })
+                )
+                self.assertEqual(saved_template["name"], "example-bank")
+
+                preview = asyncio.run(
+                    web_api.preview_csv(
+                        _request_with_body(csv_body),
+                        filename="checking-june.csv",
+                        encoding="utf-8-sig",
+                        delimiter="",
+                        skip_rows=0,
+                        account_column="Account",
+                    )
+                )
+                self.assertEqual(preview["account_values"], ["123456"])
+
+                with patch.object(web_api, "CONSUME_PATH", root):
+                    result = asyncio.run(
+                        web_api.upload_file(
+                            _request_with_body(csv_body),
+                            filename="checking-june.csv",
+                            csv_template="example-bank",
+                        )
+                    )
+
+            self.assertEqual(result["csv_template"], "example-bank")
+            csv_paths = [
+                os.path.join(root, name)
+                for name in os.listdir(root)
+                if name.endswith(".csv")
+            ]
+            self.assertEqual(len(csv_paths), 1)
+            self.assertTrue(os.path.isfile(csv_metadata_path(csv_paths[0])))
+            with patch.object(account_config, "CONFIG_PATH", config_path):
+                parsed = CsvParser().parse(csv_paths[0])
+            self.assertEqual(parsed[0]["account_id"], "123456")
+            self.assertEqual(parsed[0]["transaction_id"], None)
+            self.assertTrue(os.path.exists(csv_paths[0]))
 
     def test_upload_rejects_empty_and_over_limit_files(self):
         with tempfile.TemporaryDirectory() as consume_dir:
