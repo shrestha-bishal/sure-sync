@@ -356,7 +356,7 @@ class LoggingPrivacyTests(unittest.TestCase):
                 patch.object(main, "Parser"),
                 patch.object(main, "ApiClient") as api_client_class,
                 patch.object(main, "get_accounts", return_value=[]),
-                patch.object(main, "OFXHandler") as handler_class,
+                patch.object(main, "TransactionFileHandler") as handler_class,
                 patch.object(main, "init_db") as init_db,
                 patch.object(main, "truncate_transactions") as truncate,
                 patch.object(main.AppStats, "load") as load_stats,
