@@ -4,7 +4,7 @@
 
 ### Added
 
-- Added backend CSV transaction importing through configured CSV templates.
+- Added reusable CSV import templates with dashboard column mapping and multi-account routing.
 - Added support for importing QFX files through the existing OFX processing pipeline.
 
 ## 4.4.0 - 2026-12-09

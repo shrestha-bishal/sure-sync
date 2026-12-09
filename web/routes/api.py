@@ -1,3 +1,6 @@
+import csv
+import io
+import json
 import logging
 import os
 import re
@@ -7,7 +10,11 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from core.models.stats import AppStats
 from core.models.account import Account
-from core.account_config import account_ref as make_account_ref
+from core.account_config import (
+    account_ref as make_account_ref,
+    load_csv_templates,
+    save_csv_templates,
+)
 from core.services.account_service import (
     DuplicateAccountMapping,
     create_account,
@@ -20,12 +27,13 @@ from core.services.account_service import (
 from core.services.transaction_service import get_all_transactions
 from core.config import CONSUME_PATH, DATA_PATH
 from typing import Optional
+from worker.parsers.csv_parser import CsvParser, csv_metadata_path
 
 router = APIRouter(prefix="/api")
 logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_SIZE = 25 * 1024 * 1024
-SUPPORTED_UPLOAD_EXTENSIONS = (".ofx", ".qfx")
+SUPPORTED_UPLOAD_EXTENSIONS = (".ofx", ".qfx", ".csv")
 
 
 def _account_response(account: Account) -> dict:
@@ -53,17 +61,216 @@ def _safe_upload_filename(filename: str) -> str:
     return f"{stem}{extension}"
 
 
-@router.post("/uploads")
-async def upload_file(request: Request, filename: str):
-    safe_filename = _safe_upload_filename(filename)
+async def _read_limited_body(request: Request) -> bytes:
     content_length = request.headers.get("content-length")
     if content_length:
         if not content_length.isdecimal():
             raise HTTPException(status_code=400, detail="Invalid content length")
         if int(content_length) > MAX_UPLOAD_SIZE:
-            raise HTTPException(status_code=413, detail="File exceeds the 25 MB upload limit")
+            raise HTTPException(
+                status_code=413,
+                detail="File exceeds the 25 MB upload limit",
+            )
+
+    chunks = []
+    total_bytes = 0
+    async for chunk in request.stream():
+        total_bytes += len(chunk)
+        if total_bytes > MAX_UPLOAD_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail="File exceeds the 25 MB upload limit",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _csv_preview(content, filename, encoding, delimiter, skip_rows, account_column):
+    try:
+        text = content.decode(encoding)
+    except (LookupError, UnicodeDecodeError) as error:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unable to decode CSV using {encoding}",
+        ) from error
+
+    stream = io.StringIO(text)
+    for _ in range(skip_rows):
+        if stream.readline() == "":
+            raise HTTPException(
+                status_code=400,
+                detail="Skip rows exceeds the number of CSV lines",
+            )
+
+    if not delimiter:
+        sample = stream.read(8192)
+        stream.seek(0)
+        try:
+            delimiter = csv.Sniffer().sniff(
+                sample,
+                delimiters=",;\t|",
+            ).delimiter
+        except csv.Error:
+            delimiter = ","
+    if len(delimiter) != 1 or delimiter in "\r\n":
+        raise HTTPException(
+            status_code=400,
+            detail="CSV delimiter must be one character",
+        )
+
+    reader = csv.reader(stream, delimiter=delimiter)
+    headers = next(reader, None)
+    if not headers:
+        raise HTTPException(status_code=400, detail="CSV header row is empty")
+    headers = [header.strip() for header in headers]
+    if any(not header for header in headers) or len(set(headers)) != len(headers):
+        raise HTTPException(
+            status_code=400,
+            detail="CSV headers must be non-empty and unique",
+        )
+    if account_column and account_column not in headers:
+        raise HTTPException(
+            status_code=400,
+            detail=f"CSV account column '{account_column}' was not found",
+        )
+
+    sample_rows = []
+    account_values = set()
+    account_index = headers.index(account_column) if account_column else None
+    for row in reader:
+        if not any(value.strip() for value in row):
+            continue
+        if len(sample_rows) < 10:
+            sample_rows.append(row)
+        if account_index is not None and account_index < len(row):
+            value = row[account_index].strip()
+            if value:
+                account_values.add(value)
+                if len(account_values) > 250:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="CSV contains more than 250 distinct account values",
+                    )
+
+    return {
+        "filename": filename,
+        "delimiter": delimiter,
+        "columns": headers,
+        "sample_rows": sample_rows,
+        "account_values": sorted(account_values),
+    }
+
+
+@router.get("/csv-templates")
+async def get_csv_templates():
+    return {"templates": load_csv_templates()}
+
+
+@router.post("/csv-preview")
+async def preview_csv(
+    request: Request,
+    filename: str,
+    encoding: str = "utf-8-sig",
+    delimiter: str = "",
+    skip_rows: int = 0,
+    account_column: Optional[str] = None,
+):
+    _safe_upload_filename(filename)
+    if Path(filename).suffix.lower() != ".csv":
+        raise HTTPException(status_code=415, detail="CSV files are required")
+    if skip_rows < 0:
+        raise HTTPException(status_code=400, detail="skip_rows cannot be negative")
+
+    content = await _read_limited_body(request)
+    if not content:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+
+    return _csv_preview(
+        content,
+        filename,
+        encoding,
+        delimiter,
+        skip_rows,
+        account_column,
+    )
+
+
+@router.post("/csv-templates")
+async def save_csv_template(payload: dict):
+    name = payload.get("name")
+    template = payload.get("template")
+    if not isinstance(name, str) or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}",
+        name,
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Template name must use letters, numbers, hyphens, or underscores",
+        )
+    if not isinstance(template, dict):
+        raise HTTPException(status_code=400, detail="A template definition is required")
+
+    try:
+        columns = template.get("columns")
+        if not isinstance(columns, dict):
+            raise ValueError(f"CSV template '{name}' requires a columns mapping")
+        amount = template.get("amount")
+        if not isinstance(amount, dict):
+            raise ValueError(f"CSV template '{name}' requires an amount mapping")
+        CsvParser._get_amount_columns(name, amount)
+        column_headers = CsvParser._get_column_headers(
+            name,
+            columns,
+            CsvParser._get_amount_columns(name, amount),
+        )
+        if (
+            not column_headers.get("currency")
+            and not template.get("currency")
+        ):
+            raise ValueError(
+                f"CSV template '{name}' requires a currency column or default"
+            )
+        CsvParser._get_account_mappings(
+            name,
+            columns,
+            template.get("account_mappings"),
+        )
+    except (AttributeError, TypeError, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+    templates = load_csv_templates()
+    templates[name] = template
+    save_csv_templates(templates)
+    return {"name": name, "template": template, "success": True}
+
+
+@router.post("/uploads")
+async def upload_file(
+    request: Request,
+    filename: str,
+    csv_template: Optional[str] = None,
+):
+    safe_filename = _safe_upload_filename(filename)
+    is_csv = Path(safe_filename).suffix.lower() == ".csv"
+    if is_csv and not csv_template:
+        raise HTTPException(
+            status_code=422,
+            detail="Choose a CSV template before uploading this file",
+        )
+    if not is_csv and csv_template:
+        raise HTTPException(
+            status_code=400,
+            detail="CSV templates can only be used with CSV files",
+        )
+    if is_csv and csv_template not in load_csv_templates():
+        raise HTTPException(
+            status_code=422,
+            detail=f"CSV template '{csv_template}' is not configured",
+        )
 
     temporary_path = None
+    metadata_temporary_path = None
+    metadata_destination = None
     total_bytes = 0
     try:
         os.makedirs(CONSUME_PATH, exist_ok=True)
@@ -74,6 +281,18 @@ async def upload_file(request: Request, filename: str):
             delete=False,
         ) as temporary_file:
             temporary_path = temporary_file.name
+            content_length = request.headers.get("content-length")
+            if content_length:
+                if not content_length.isdecimal():
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Invalid content length",
+                    )
+                if int(content_length) > MAX_UPLOAD_SIZE:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="File exceeds the 25 MB upload limit",
+                    )
             async for chunk in request.stream():
                 total_bytes += len(chunk)
                 if total_bytes > MAX_UPLOAD_SIZE:
@@ -88,8 +307,34 @@ async def upload_file(request: Request, filename: str):
 
         stored_filename = f"{uuid.uuid4().hex}-{safe_filename}"
         destination = os.path.join(CONSUME_PATH, stored_filename)
+        if is_csv:
+            try:
+                CsvParser().parse(temporary_path, csv_template)
+            except ValueError as error:
+                raise HTTPException(status_code=422, detail=str(error)) from error
+
+            metadata_destination = csv_metadata_path(destination)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                prefix=".upload-metadata-",
+                dir=CONSUME_PATH,
+                delete=False,
+            ) as metadata_file:
+                metadata_temporary_path = metadata_file.name
+                json.dump(
+                    {
+                        "csv_template": csv_template,
+                        "original_filename": safe_filename,
+                    },
+                    metadata_file,
+                )
+            os.replace(metadata_temporary_path, metadata_destination)
+            metadata_temporary_path = None
+
         os.replace(temporary_path, destination)
         temporary_path = None
+        metadata_destination = None
     except HTTPException:
         raise
     except OSError as error:
@@ -104,8 +349,24 @@ async def upload_file(request: Request, filename: str):
                 os.unlink(temporary_path)
             except OSError:
                 logger.exception("Unable to remove incomplete dashboard upload")
+        if (
+            metadata_temporary_path
+            and os.path.exists(metadata_temporary_path)
+        ):
+            try:
+                os.unlink(metadata_temporary_path)
+            except OSError:
+                logger.exception("Unable to remove incomplete upload metadata")
+        if metadata_destination and os.path.exists(metadata_destination):
+            try:
+                os.unlink(metadata_destination)
+            except OSError:
+                logger.exception("Unable to remove orphaned upload metadata")
 
-    return {"filename": safe_filename, "status": "uploaded"}
+    response = {"filename": safe_filename, "status": "uploaded"}
+    if is_csv:
+        response["csv_template"] = csv_template
+    return response
 
 
 @router.get('/stats')

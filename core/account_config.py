@@ -89,28 +89,7 @@ def load_csv_templates() -> dict:
     return templates
 
 
-def save_accounts(accounts: list[Account]) -> None:
-    refs = set()
-    serialized_accounts = []
-    for account in accounts:
-        account = _normalize_account(Account.model_validate(account))
-        ref = account_ref(account.bank_id, account.account_id)
-        if not account.sure_account_id:
-            raise ValueError("Each account mapping requires sure_account_id")
-        if ref in refs:
-            raise ValueError(f"Duplicate account mapping for '{ref}'")
-        refs.add(ref)
-        serialized_accounts.append(account.model_dump())
-    try:
-        config = _read_config()
-    except FileNotFoundError:
-        config = {}
-    if config is None:
-        config = {}
-    if not isinstance(config, dict):
-        raise ValueError("Account config must be a YAML object")
-    config["accounts"] = serialized_accounts
-
+def _write_config(config: dict) -> None:
     serialized_config = yaml.safe_dump(
         config,
         sort_keys=False,
@@ -168,6 +147,44 @@ def save_accounts(accounts: list[Account]) -> None:
     finally:
         if temporary_path and os.path.exists(temporary_path):
             os.unlink(temporary_path)
+
+
+def _load_config_for_update():
+    try:
+        config = _read_config()
+    except FileNotFoundError:
+        config = {}
+    if config is None:
+        return {}
+    if not isinstance(config, dict):
+        raise ValueError("Account config must be a YAML object")
+    return config
+
+
+def save_accounts(accounts: list[Account]) -> None:
+    refs = set()
+    serialized_accounts = []
+    for account in accounts:
+        account = _normalize_account(Account.model_validate(account))
+        ref = account_ref(account.bank_id, account.account_id)
+        if not account.sure_account_id:
+            raise ValueError("Each account mapping requires sure_account_id")
+        if ref in refs:
+            raise ValueError(f"Duplicate account mapping for '{ref}'")
+        refs.add(ref)
+        serialized_accounts.append(account.model_dump())
+
+    config = _load_config_for_update()
+    config["accounts"] = serialized_accounts
+    _write_config(config)
+
+
+def save_csv_templates(templates: dict) -> None:
+    if not isinstance(templates, dict):
+        raise ValueError("'csv_templates' must be a YAML mapping")
+    config = _load_config_for_update()
+    config["csv_templates"] = templates
+    _write_config(config)
 
 
 def config_is_initialized() -> bool:

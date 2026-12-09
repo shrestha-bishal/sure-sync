@@ -5,12 +5,12 @@ accounts:
   #   account_name: "Checking"
   #   bank_id: "example-bank"
   #   notes: null
-  #   csv_template: "example-bank-checking"
 
-# Optional CSV import templates. CSV files are matched by filename
+# Optional reusable CSV import templates. The account column maps each row
+# to one of the configured source accounts.
 csv_templates:
   # example-bank-checking:
-  #   filename_pattern: "checking-*.csv"
+  #   filename_pattern: "checking-*.csv" # Optional for worker folder imports
   #   delimiter: ","
   #   encoding: "utf-8-sig"
   #   skip_rows: 0
@@ -22,6 +22,10 @@ csv_templates:
   #     date: "Posted Date"
   #     description: "Description"
   #     id: null
+  #     account: "Account Number"
+  #   account_mappings:
+  #     "123456": "example-bank:123456"
+  #     "654321": "example-bank:654321"
   #   amount:
   #     column: "Amount"
   #     positive_is: "income"

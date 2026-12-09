@@ -237,6 +237,133 @@
                 </div>
             </div>
         </div>
+
+        <div class="modal-overlay csv-import-overlay" id="csv-import-modal">
+            <section
+                class="modal csv-import-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="csv-import-title"
+            >
+                <div class="modal-header" id="csv-import-title">Configure CSV import</div>
+                <p id="csv-import-filename" class="csv-import-filename"></p>
+                <div id="csv-import-error" class="csv-import-error" role="alert" hidden></div>
+
+                <form id="csv-import-form">
+                    <div class="csv-template-grid">
+                        <label>
+                            Reuse a template
+                            <select id="csv-template-existing">
+                                <option value="">Create a new template</option>
+                            </select>
+                        </label>
+                        <label>
+                            Template name
+                            <input id="csv-template-name" required maxlength="64">
+                        </label>
+                        <label>
+                            Filename pattern for folder imports (optional)
+                            <input id="csv-filename-pattern" placeholder="checking-*.csv">
+                        </label>
+                        <label>
+                            Delimiter
+                            <select id="csv-delimiter">
+                                <option value="">Detect automatically</option>
+                                <option value=",">Comma (,)</option>
+                                <option value=";">Semicolon (;)</option>
+                                <option value="&#9;">Tab</option>
+                                <option value="|">Pipe (|)</option>
+                            </select>
+                        </label>
+                        <label>
+                            Encoding
+                            <select id="csv-encoding">
+                                <option value="utf-8-sig">UTF-8</option>
+                                <option value="cp1252">Windows-1252</option>
+                                <option value="latin-1">Latin-1</option>
+                            </select>
+                        </label>
+                        <label>
+                            Rows before the header
+                            <input id="csv-skip-rows" type="number" min="0" value="0">
+                        </label>
+                        <label>
+                            Date format
+                            <input id="csv-date-format" value="%d/%m/%Y" required>
+                        </label>
+                        <label>
+                            Default currency
+                            <input id="csv-default-currency" placeholder="AUD">
+                        </label>
+                        <label>
+                            Decimal separator
+                            <select id="csv-decimal-separator">
+                                <option value=".">Period (.)</option>
+                                <option value=",">Comma (,)</option>
+                            </select>
+                        </label>
+                        <label>
+                            Thousands separator
+                            <select id="csv-thousands-separator">
+                                <option value="auto">Automatic</option>
+                                <option value=",">Comma (,)</option>
+                                <option value=".">Period (.)</option>
+                                <option value="">None</option>
+                            </select>
+                        </label>
+                    </div>
+
+                    <button class="btn btn-edit" id="csv-refresh-preview" type="button">
+                        Preview file
+                    </button>
+                    <div id="csv-preview" class="csv-preview" aria-live="polite"></div>
+
+                    <h3>Map columns</h3>
+                    <div class="csv-template-grid">
+                        <label>Date column <select id="csv-column-date" required></select></label>
+                        <label>Description column <select id="csv-column-description" required></select></label>
+                        <label>Account identifier column <select id="csv-column-account" required></select></label>
+                        <label>Currency column (optional) <select id="csv-column-currency"></select></label>
+                        <label>Transaction ID column (optional) <select id="csv-column-id"></select></label>
+                    </div>
+
+                    <label>
+                        Amount format
+                        <select id="csv-amount-mode">
+                            <option value="single">One amount column</option>
+                            <option value="debit-credit">Separate debit and credit columns</option>
+                        </select>
+                    </label>
+                    <div id="csv-single-amount-fields" class="csv-template-grid">
+                        <label>Amount column <select id="csv-column-amount" required></select></label>
+                        <label>
+                            Positive amount means
+                            <select id="csv-positive-is">
+                                <option value="income">Income</option>
+                                <option value="expense">Expense</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div id="csv-split-amount-fields" class="csv-template-grid" hidden>
+                        <label>Debit column <select id="csv-column-debit"></select></label>
+                        <label>Credit column <select id="csv-column-credit"></select></label>
+                    </div>
+
+                    <h3>Map CSV account values to accounts</h3>
+                    <p class="csv-import-help">
+                        Each account value in this file must map to a configured Sure Sync account.
+                    </p>
+                    <div id="csv-account-mappings" class="csv-account-mappings"></div>
+
+                    <div class="actions">
+                        <button class="btn btn-edit" id="csv-import-cancel" type="button">Cancel</button>
+                        <button class="btn btn-add" id="csv-import-submit" type="submit">
+                            Save template and upload
+                        </button>
+                    </div>
+                </form>
+            </section>
+        </div>
     </body>
 </html>
 
