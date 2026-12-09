@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.4.0 - 2026-12-09
+
+### Added
+
+- Added dashboard drag-and-drop uploads for supported transaction files, with file browsing and clear upload status feedback.
+
+### Changed
+
+- Refreshed the dashboard with a cleaner, professional layout, restrained colors, simpler controls, and responsive desktop/mobile styling.
+
 ## 4.3.0 - 2026-12-08
 
 ### Added
@@ -64,3 +74,103 @@
 - The optional web dashboard edits the same `config.yml` used by the worker; initial mapping setup does not require the UI.
 - Docker images are tagged with the semantic version on version-tag builds.
 - Transaction details are omitted from worker logs by default; `LOG_TRANSACTION_DETAILS=true` opts in, while account IDs remain masked.
+
+## 3.2.1 - 2026-07-23
+
+### Fixed
+
+- Improved deduplication and processing responsibility handling.
+- Separated OFX file processing from application bootstrap logic.
+- Fixed duplicate and repeated mapping behavior.
+
+## 3.2.0 - 2026-07-23
+
+### Changed
+
+- Updated the dashboard styling and upload filtering.
+- Added Sure account names to the accounts list.
+- Made transaction filters clickable.
+
+## 3.1.0 - 2026-07-22
+
+### Fixed
+
+- Prevented recent transactions from behaving as new rows after refresh.
+
+## 3.0.1 - 2026-07-22
+
+### Fixed
+
+- Corrected Docker Compose volume syntax.
+
+## 3.0.0 - 2026-05-28
+
+### Changed
+
+- Published multi-stage Docker builds and additional Docker tags.
+- Improved account-sync database handling and hidden-file checks.
+- Corrected Docker environment and volume configuration.
+
+## 2.3.0 - 2026-05-28
+
+### Added
+
+- Added transaction upload statistics, filtering, logging, and animated refresh behavior.
+- Added account sync status and account names to transaction records.
+- Added account and transaction retrieval endpoints.
+
+## 2.2.0 - 2026-05-28
+
+### Added
+
+- Added account summaries and dynamic latest transaction dates to the dashboard.
+- Added the initial account list view.
+
+## 2.1.1 - 2026-05-27
+
+### Fixed
+
+- Fixed dashboard polling behavior.
+
+## 2.1.0 - 2026-05-27
+
+### Changed
+
+- Updated documentation and dashboard polling behavior.
+
+## 2.0.0 - 2026-05-26
+
+### Added
+
+- Added account mapping and account-list management through the web dashboard.
+- Added account create, edit, and delete operations.
+- Added Sure account filtering while creating mappings.
+- Moved account mappings from the legacy account-mapping file toward database-backed mappings.
+
+## 1.1.1 - 2026-05-25
+
+### Fixed
+
+- Corrected Docker Compose environment mapping.
+- Improved initial frontend account rendering.
+
+## 1.1.0 - 2026-05-22
+
+### Added
+
+- Added a shared statistics data layer and polling API.
+- Added initial account summaries to dashboard statistics.
+- Added SQLite-backed data storage.
+
+### Changed
+
+- Split worker and web responsibilities and added Docker volume sharing.
+
+## 1.0.0 - 2026-01-02
+
+### Added
+
+- Added Docker support and GitHub Container Registry publishing.
+- Added OFX parsing and Sure API account mapping.
+- Added transaction creation, deduplication, and archive handling.
+- Added account-mapping configuration and currency support.
