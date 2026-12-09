@@ -113,6 +113,62 @@ class CsvParserTests(unittest.TestCase):
         self.assertEqual(str(transactions[1]["amount"]), "1500.00")
         self.assertEqual(transactions[1]["type"], "credit")
 
+    def test_csv_parser_handles_localized_amounts_and_currency_columns(self):
+        template = self._template()
+        template.update({
+            "delimiter": ";",
+            "decimal_separator": ",",
+            "thousands_separator": ".",
+        })
+        template["columns"]["currency"] = "Currency"
+        template["amount"]["positive_is"] = "expense"
+        self._write_config({"checking": template})
+        path = os.path.join(self.temp_dir.name, "checking-europe.csv")
+        with open(path, "w", encoding="utf-8-sig", newline="") as csv_file:
+            csv_file.write(
+                "Bank statement for June\n"
+                "Posted Date;Description;Amount;Reference;Currency\n"
+                '01/06/2026;"Coffee, shop";"1.234,56";txn-1;eur\n'
+            )
+
+        transactions = Parser().parse(path)
+
+        self.assertEqual(str(transactions[0]["amount"]), "1234.56")
+        self.assertEqual(transactions[0]["type"], "debit")
+        self.assertEqual(transactions[0]["currency"], "EUR")
+        self.assertEqual(transactions[0]["description"], "Coffee, shop")
+
+    def test_csv_parser_rejects_rows_with_both_debit_and_credit(self):
+        template = self._template()
+        template["amount"] = {
+            "debit_column": "Withdrawal",
+            "credit_column": "Deposit",
+        }
+        self._write_config({"checking": template})
+        path = os.path.join(self.temp_dir.name, "checking-june.csv")
+        with open(path, "w", encoding="utf-8", newline="") as csv_file:
+            csv_file.write(
+                "Bank statement for June\n"
+                "Posted Date,Description,Withdrawal,Deposit,Reference\n"
+                "01/06/2026,Invalid,12.50,5.00,txn-1\n"
+            )
+
+        with self.assertRaisesRegex(ValueError, "both debit and credit amounts"):
+            Parser().parse(path)
+
+    def test_csv_parser_reports_invalid_dates(self):
+        self._write_config({"checking": self._template()})
+        path = os.path.join(self.temp_dir.name, "checking-june.csv")
+        with open(path, "w", encoding="utf-8", newline="") as csv_file:
+            csv_file.write(
+                "Bank statement for June\n"
+                "Posted Date,Description,Amount,Reference\n"
+                "not-a-date,Coffee,-12.50,txn-1\n"
+            )
+
+        with self.assertRaisesRegex(ValueError, "invalid date"):
+            Parser().parse(path)
+
     def test_csv_parser_rejects_files_matching_multiple_templates(self):
         template = self._template()
         second_template = dict(template)
