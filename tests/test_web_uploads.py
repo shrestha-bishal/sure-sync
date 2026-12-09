@@ -59,6 +59,22 @@ class WebUploadTests(unittest.TestCase):
             with open(os.path.join(consume_dir, filenames[0]), "rb") as uploaded:
                 self.assertEqual(uploaded.read(), b"OFX contents")
 
+    def test_upload_accepts_qfx_files(self):
+        with tempfile.TemporaryDirectory() as consume_dir:
+            request = _request_with_body(b"QFX contents")
+            with patch.object(web_api, "CONSUME_PATH", consume_dir):
+                result = asyncio.run(
+                    web_api.upload_file(request, filename="statement.qfx")
+                )
+
+            filenames = os.listdir(consume_dir)
+            self.assertEqual(len(filenames), 1)
+            self.assertTrue(filenames[0].endswith("-statement.qfx"))
+            self.assertEqual(result, {
+                "filename": "statement.qfx",
+                "status": "uploaded",
+            })
+
     def test_upload_rejects_unsupported_extensions(self):
         with tempfile.TemporaryDirectory() as consume_dir:
             request = _request_with_body(b"CSV contents")
@@ -115,6 +131,20 @@ class WebUploadTests(unittest.TestCase):
             handler.on_moved(event)
 
         process_file.assert_called_once_with("consume/uploaded.ofx")
+
+    def test_worker_processes_qfx_files_moved_into_watch_folder(self):
+        process_file = unittest.mock.Mock()
+        handler = OFXHandler(process_file)
+        event = SimpleNamespace(
+            is_directory=False,
+            src_path="consume/.upload-temp",
+            dest_path="consume/uploaded.qfx",
+        )
+
+        with patch("worker.handlers.ofx_handler.time.sleep"):
+            handler.on_moved(event)
+
+        process_file.assert_called_once_with("consume/uploaded.qfx")
 
     def test_worker_ignores_ofx_files_moved_out_of_watch_folder(self):
         process_file = unittest.mock.Mock()

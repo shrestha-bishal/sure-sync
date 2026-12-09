@@ -2,8 +2,10 @@ from worker.parsers.ofx_parser import OfxParser
 
 class Parser:
     def __init__(self):
+        ofx_parser = OfxParser()
         self.parsers = {
-            "ofx": OfxParser(),
+            "ofx": ofx_parser,
+            "qfx": ofx_parser,
             #"yml": AccountMappingParser()
         }
 

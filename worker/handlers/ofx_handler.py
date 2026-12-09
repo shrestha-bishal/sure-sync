@@ -35,7 +35,7 @@ class OFXHandler(FileSystemEventHandler):
         if filename.startswith("."):
             return
 
-        if not filename.lower().endswith(".ofx"):
+        if not filename.lower().endswith((".ofx", ".qfx")):
             return
 
         time.sleep(1)
