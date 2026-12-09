@@ -10,6 +10,7 @@ from requests.exceptions import ConnectionError
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
+import yaml
 
 from core import account_config, db
 from core.models.account import Account
@@ -146,6 +147,51 @@ class AccountConfigTests(unittest.TestCase):
         self.assertEqual(account_config.account_ref(None, "123456789"), ":123456789")
         self.assertIsNone(loaded[0].bank_id)
         self.assertEqual(loaded[0].account_ref, ":123456789")
+
+    def test_save_accounts_preserves_csv_templates(self):
+        csv_templates = {
+            "checking": {
+                "filename_pattern": "checking-*.csv",
+                "delimiter": ",",
+            }
+        }
+        with open(self.config_path, "w", encoding="utf-8") as config_file:
+            yaml.safe_dump(
+                {"accounts": [], "csv_templates": csv_templates},
+                config_file,
+            )
+
+        account_config.save_accounts([])
+
+        with open(self.config_path, "r", encoding="utf-8") as config_file:
+            saved_config = yaml.safe_load(config_file)
+        self.assertEqual(saved_config["csv_templates"], csv_templates)
+
+    def test_account_mapping_update_preserves_unsubmitted_csv_template(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            bank_id=None,
+            csv_template="checking",
+        )
+        account_service.create_account(account)
+
+        updated = Account(
+            sure_account_id="43",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            bank_id=None,
+        )
+        self.assertTrue(
+            account_service.update_account(":123456789", updated)
+        )
+        self.assertEqual(
+            account_service.get_accounts()[0].csv_template,
+            "checking",
+        )
 
     def test_save_falls_back_when_replacing_a_mounted_config_file(self):
         account = Account(

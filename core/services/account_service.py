@@ -41,6 +41,11 @@ def update_account(ref: str, updated_data: Account) -> bool:
     if index is None:
         return False
 
+    if "csv_template" not in updated_data.model_fields_set:
+        updated_data = updated_data.model_copy(
+            update={"csv_template": accounts[index].csv_template}
+        )
+
     updated_ref = account_ref(updated_data.bank_id, updated_data.account_id)
     if any(
         account_ref(account.bank_id, account.account_id) == updated_ref

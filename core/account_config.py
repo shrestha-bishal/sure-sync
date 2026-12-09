@@ -40,12 +40,15 @@ def _normalize_account(account: Account) -> Account:
     return Account.model_validate(data)
 
 
-def load_accounts() -> list[Account]:
+def _read_config():
     with open(CONFIG_PATH, "r", encoding="utf-8") as config_file:
         with _file_lock(config_file, exclusive=False):
             config_file.seek(0)
-            data = yaml.safe_load(config_file)
+            return yaml.safe_load(config_file)
 
+
+def load_accounts() -> list[Account]:
+    data = _read_config()
     if data is None:
         return []
     if not isinstance(data, dict):
@@ -71,6 +74,21 @@ def load_accounts() -> list[Account]:
     return accounts
 
 
+def load_csv_templates() -> dict:
+    data = _read_config()
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise ValueError("Account config must be a YAML object")
+
+    templates = data.get("csv_templates", {})
+    if templates is None:
+        return {}
+    if not isinstance(templates, dict):
+        raise ValueError("'csv_templates' must be a YAML mapping")
+    return templates
+
+
 def save_accounts(accounts: list[Account]) -> None:
     refs = set()
     serialized_accounts = []
@@ -83,8 +101,18 @@ def save_accounts(accounts: list[Account]) -> None:
             raise ValueError(f"Duplicate account mapping for '{ref}'")
         refs.add(ref)
         serialized_accounts.append(account.model_dump())
+    try:
+        config = _read_config()
+    except FileNotFoundError:
+        config = {}
+    if config is None:
+        config = {}
+    if not isinstance(config, dict):
+        raise ValueError("Account config must be a YAML object")
+    config["accounts"] = serialized_accounts
+
     serialized_config = yaml.safe_dump(
-        {"accounts": serialized_accounts},
+        config,
         sort_keys=False,
         allow_unicode=True,
     )

@@ -1,7 +1,27 @@
 accounts:
   # - sure_account_id: "your-sure-account-id"
-  #   bank_name: "Your bank"
-  #   account_id: "your-bank-account-id"
-  #   account_name: "Your account name"
-  #   bank_id: null
+  #   bank_name: "Example Bank"
+  #   account_id: "123456"
+  #   account_name: "Checking"
+  #   bank_id: "example-bank"
   #   notes: null
+  #   csv_template: "example-bank-checking"
+
+# Optional CSV import templates. CSV files are matched by filename
+csv_templates:
+  # example-bank-checking:
+  #   filename_pattern: "checking-*.csv"
+  #   delimiter: ","
+  #   encoding: "utf-8-sig"
+  #   skip_rows: 0
+  #   date_format: "%d/%m/%Y"
+  #   currency: "AUD"
+  #   # Optional number formats: decimal_separator and thousands_separator.
+  #   # For separate amounts, use debit_column and credit_column instead.
+  #   columns:
+  #     date: "Posted Date"
+  #     description: "Description"
+  #     id: null
+  #   amount:
+  #     column: "Amount"
+  #     positive_is: "income"

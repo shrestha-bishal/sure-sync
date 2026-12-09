@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 from web.routes import api as web_api
-from worker.handlers.ofx_handler import OFXHandler
+from worker.handlers.transaction_file_handler import TransactionFileHandler
 
 
 def _request_with_body(body, headers=()):
@@ -120,42 +120,56 @@ class WebUploadTests(unittest.TestCase):
 
     def test_worker_processes_ofx_files_moved_into_watch_folder(self):
         process_file = unittest.mock.Mock()
-        handler = OFXHandler(process_file)
+        handler = TransactionFileHandler(process_file)
         event = SimpleNamespace(
             is_directory=False,
             src_path="consume/.upload-temp",
             dest_path="consume/uploaded.ofx",
         )
 
-        with patch("worker.handlers.ofx_handler.time.sleep"):
+        with patch("worker.handlers.transaction_file_handler.time.sleep"):
             handler.on_moved(event)
 
         process_file.assert_called_once_with("consume/uploaded.ofx")
 
     def test_worker_processes_qfx_files_moved_into_watch_folder(self):
         process_file = unittest.mock.Mock()
-        handler = OFXHandler(process_file)
+        handler = TransactionFileHandler(process_file)
         event = SimpleNamespace(
             is_directory=False,
             src_path="consume/.upload-temp",
             dest_path="consume/uploaded.qfx",
         )
 
-        with patch("worker.handlers.ofx_handler.time.sleep"):
+        with patch("worker.handlers.transaction_file_handler.time.sleep"):
             handler.on_moved(event)
 
         process_file.assert_called_once_with("consume/uploaded.qfx")
 
+    def test_worker_processes_csv_files_moved_into_watch_folder(self):
+        process_file = unittest.mock.Mock()
+        handler = TransactionFileHandler(process_file)
+        event = SimpleNamespace(
+            is_directory=False,
+            src_path="consume/.upload-temp",
+            dest_path="consume/checking-june.csv",
+        )
+
+        with patch("worker.handlers.transaction_file_handler.time.sleep"):
+            handler.on_moved(event)
+
+        process_file.assert_called_once_with("consume/checking-june.csv")
+
     def test_worker_ignores_ofx_files_moved_out_of_watch_folder(self):
         process_file = unittest.mock.Mock()
-        handler = OFXHandler(process_file)
+        handler = TransactionFileHandler(process_file)
         event = SimpleNamespace(
             is_directory=False,
             src_path="consume/uploaded.ofx",
             dest_path="consume/processed/uploaded.ofx",
         )
 
-        with patch("worker.handlers.ofx_handler.time.sleep"):
+        with patch("worker.handlers.transaction_file_handler.time.sleep"):
             handler.on_moved(event)
 
         process_file.assert_not_called()

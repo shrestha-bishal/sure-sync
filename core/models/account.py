@@ -14,6 +14,7 @@ class Account(SQLModel):
     account_name: str
     bank_id: str | None = None
     notes: str | None = None
+    csv_template: str | None = None
 
     @property
     def account_ref(self) -> str:
