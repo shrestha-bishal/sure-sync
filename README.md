@@ -1,5 +1,5 @@
 # sure-sync
-**Privacy-first local ingestion pipeline for syncing OFX transaction files into Sure Finance, available through Docker or a native CLI.**
+**Privacy-first local ingestion pipeline for syncing OFX and QFX transaction files into Sure Finance, available through Docker or a native CLI.**
 
 `Sure Sync` is a local automation service that simplifies importing bank transactions into the `Sure` finance platform. It is ideal for users whose banks do not provide public APIs, **offering a secure, file-driven workflow for financial data while keeping all sensitive credentials, configuration, and data local**.
 
@@ -8,7 +8,7 @@ The current release includes a web dashboard for live status, processing statist
 <img width="800" height="449" alt="Recording2026-05-28152242-ezgif com-video-to-gif-converter" src="https://github.com/user-attachments/assets/57073eec-2250-4389-b0a3-c9840887f596" />
 
 ## Key Workflow:
-- Consume OFX files – Reads exported bank statements from a local consume folder for processing.
+- Consume OFX and QFX files – Reads exported bank statements from a local consume folder for processing.
 - Account mapping – Maps bank accounts to Sure accounts in `config.yml`; the optional dashboard can edit the same file.
 - Deduplication – Checks for and skips transactions that have already been processed to prevent duplicates.
 - Transaction creation – Creates new transactions in ~~Maybe~~ Sure automatically.
@@ -26,7 +26,7 @@ The current release includes a web dashboard for live status, processing statist
 
 ## Components
 `Sure Sync` is designed with a modular architecture where the ingestion worker and web dashboard can run independently.
-- **worker** – Handles OFX ingestion, parsing, deduplication, and syncing to Sure.
+- **worker** – Handles OFX and QFX ingestion, parsing, deduplication, and syncing to Sure.
 > View the latest Docker image: [ghcr.io/shrestha-bishal/sure-sync-worker:latest](https://ghcr.io/shrestha-bishal/sure-sync-worker:latest)
 
 - **web (optional)** – Provides monitoring, logs, and account mapping UI.
@@ -63,7 +63,7 @@ Replace `macos-arm64` with `macos-x86_64` if that matches your Mac, and replace 
 On POSIX systems, `config init` restricts `.env`, `config.yml`, and an existing `sure-sync.db` to mode `0600`; database initialization applies that mode to newly created databases too. The Docker entrypoint applies it to mounted `.env`, `config.yml`, and `sure-sync.db`. Windows access is controlled by ACLs; POSIX mode bits alone do not provide equivalent protection.
 
 Run `sure-sync worker process` to process pending files and exit, or `sure-sync worker watch` to keep watching. Start the optional dashboard separately with `sure-sync web`.
-Use `sure-sync worker process --dry-run` to parse pending OFX files, validate account mappings, and check for duplicates without creating transactions, moving files, or changing local state. This performs read-only requests to Sure and prints a transaction preview; files remain in the consume folder. The preview includes names and amounts, so use it only in a trusted terminal.
+Use `sure-sync worker process --dry-run` to parse pending OFX or QFX files, validate account mappings, and check for duplicates without creating transactions, moving files, or changing local state. This performs read-only requests to Sure and prints a transaction preview; files remain in the consume folder. The preview includes names and amounts, so use it only in a trusted terminal.
 Add `--transactions` to either worker command to print an aligned per-file table of transaction date, amount, type, name, and result. In normal processing, transaction details are hidden by default; enabling this option includes sensitive names and amounts in console output.
 For an interactive account overview while watching, use `sure-sync worker watch --accounts`. Combine it with `--transactions` to keep the account panel visible while transaction tables and worker activity update below it. When output is redirected or non-interactive, the account overview is printed once as a regular table.
 
@@ -118,7 +118,7 @@ docker pull ghcr.io/shrestha-bishal/sure-sync-web:latest
 
 ## Prerequisites
 - Sure account with API access
-- Exported OFX files from your bank
+- Exported OFX or QFX files from your bank
 - Docker and Docker Compose for the Compose deployment
 - Python 3.10+ and `pipx` for installing from a source checkout; published standalone binaries include Python
 
@@ -156,7 +156,7 @@ mv .env.example .env
 Edit `.env` to set your Sure API credentials and folder paths. The main `.env` variables are:
 | Variable | Description | Example |
 |---|---|---|
-| `CONSUME_PATH` | Local folder to scan for OFX files | `./consume/` |
+| `CONSUME_PATH` | Local folder to scan for OFX and QFX files | `./consume/` |
 | `DATA_PATH` | Host folder for persistent state and stats | `./data/` |
 | `CONFIG_PATH` | Host path to the shared account-mapping file | `./config.yml` |
 | `API_URL` | Sure API base URL | `http://host.docker.internal:3000/api/v1/` |
@@ -204,16 +204,16 @@ The v4 database schema is not compatible with v3. To roll back, stop the service
 ```bash
 docker compose up -d
 ```
-The service will automatically process any OFX files in the **consume/** folder.
+The service will automatically process any OFX or QFX files in the **consume/** folder.
 
 ### Service behavior
-- The worker service watches `CONSUME_PATH` for OFX files.
+- The worker service watches `CONSUME_PATH` for OFX and QFX files.
 - Processed files are moved to `processed/` and failures to `failed/`.
 - Account mappings are loaded from `config.yml`; the web dashboard can edit the shared file, but is not required for setup.
 
 ### Web Dashboard (optional)
 - Access the dashboard on the Docker host at `http://localhost:9000`.
-- Drag and drop OFX files anywhere on the dashboard to add them to the consume folder; uploads are limited to 25 MB, and unsupported formats or upload errors are shown in the dashboard.
+- Drag and drop OFX or QFX files anywhere on the dashboard to add them to the consume folder; uploads are limited to 25 MB, and unsupported formats or upload errors are shown in the dashboard.
 - The default `WEB_BIND_ADDRESS=127.0.0.1` restricts access to the Docker host. To allow remote access, set `WEB_BIND_ADDRESS=0.0.0.0` or a specific host IP in `.env`. Exposing it on other interfaces may make it reachable to your network; use an appropriate firewall or trusted network.
 - Use **Accounts** to edit mappings in `config.yml` (optional)
 - Dashboard also shows processing statistics and current app state
@@ -226,7 +226,7 @@ For network exposure, set both `WEB_USERNAME` and `WEB_PASSWORD` to enable the s
 <img width="1920" height="959" alt="image" src="https://github.com/user-attachments/assets/277b877f-c54f-434b-8e33-3a92b81305ca" />
 <img width="1920" height="1080" alt="Sure-05-28-2026_03_29_PM" src="https://github.com/user-attachments/assets/8fa10b17-83c0-4700-a91f-898e82666b0b" />
 
-The worker reloads mappings before processing each OFX file, so account mapping edits apply without restarting the stack.
+The worker reloads mappings before processing each OFX or QFX file, so account mapping edits apply without restarting the stack.
 
 ### Logs
 - Provides real-time visibility into system activity, including transaction processing, errors, and background job execution.

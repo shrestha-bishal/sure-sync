@@ -20,7 +20,7 @@ DEFAULT_WEB_PORT = 9000
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="sure-sync",
-        description="Import OFX transactions into Sure.",
+        description="Import OFX and QFX transactions into Sure.",
     )
     parser.add_argument(
         "--home",
@@ -68,7 +68,7 @@ def build_parser():
 
     worker_parser = commands.add_parser(
         "worker",
-        help="process OFX files",
+        help="process OFX and QFX files",
     )
     worker_commands = worker_parser.add_subparsers(
         dest="worker_command",
@@ -76,7 +76,7 @@ def build_parser():
     )
     process_parser = worker_commands.add_parser(
         "process",
-        help="process pending OFX files and exit",
+        help="process pending OFX and QFX files and exit",
     )
     process_parser.add_argument(
         "--transactions",
@@ -90,7 +90,7 @@ def build_parser():
     )
     watch_parser = worker_commands.add_parser(
         "watch",
-        help="process pending files and watch for new OFX files",
+        help="process pending files and watch for new OFX and QFX files",
     )
     watch_parser.add_argument(
         "--transactions",

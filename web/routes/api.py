@@ -25,7 +25,7 @@ router = APIRouter(prefix="/api")
 logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_SIZE = 25 * 1024 * 1024
-SUPPORTED_UPLOAD_EXTENSIONS = (".ofx",)
+SUPPORTED_UPLOAD_EXTENSIONS = (".ofx", ".qfx")
 
 
 def _account_response(account: Account) -> dict:
