@@ -1,4 +1,5 @@
 import os
+import logging
 from core.helpers.logger import (
     log,
     log_table,
@@ -11,6 +12,9 @@ from core.account_config import account_ref
 from core.models.transaction import Transaction
 from core.helpers.file import move, archive_file
 from core.config import PROCESSED_DIR, FAILED_DIR, DATA_PATH
+from worker.parsers.csv_parser import csv_metadata_path
+
+logger = logging.getLogger(__name__)
 
 class OFXProcessor:
     def __init__(
@@ -216,6 +220,19 @@ class OFXProcessor:
                     os.path.join(DATA_PATH, "stats.json"),
                 )
         finally:
+            if (
+                not self.dry_run
+                and file_path.lower().endswith(".csv")
+                and not os.path.exists(file_path)
+            ):
+                metadata_path = csv_metadata_path(file_path)
+                if os.path.exists(metadata_path):
+                    try:
+                        os.unlink(metadata_path)
+                    except OSError:
+                        logger.exception(
+                            "Unable to remove CSV upload metadata"
+                        )
             if self.show_transactions:
                 self._log_transaction_table(transaction_rows)
 

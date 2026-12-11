@@ -1,7 +1,26 @@
 accounts:
   # - sure_account_id: "your-sure-account-id"
-  #   bank_name: "Your bank"
-  #   account_id: "your-bank-account-id"
-  #   account_name: "Your account name"
-  #   bank_id: null
+  #   bank_name: "Example Bank"
+  #   account_id: "123456"
+  #   account_name: "Checking"
+  #   bank_id: "example-bank"
   #   notes: null
+  #   csv_import:
+  #     template: "example-bank-checking"
+  #     filename_pattern: "checking-*.csv" # Must be unique across accounts
+
+# Optional reusable CSV import templates.
+csv_templates:
+  # example-bank-checking:
+  #   delimiter: ","
+  #   encoding: "utf-8-sig"
+  #   skip_rows: 0
+  #   date_format: "%d/%m/%Y"
+  #   # Optional number formats: decimal_separator and thousands_separator.
+  #   columns:
+  #     date: "Posted Date"
+  #     description: "Description"
+  #     account: "Account Number" # Optional; values must match the configured account_id
+  #   amount:
+  #     column: "Amount"
+  #     positive_is: "income"

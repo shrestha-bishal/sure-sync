@@ -2,7 +2,7 @@ import os
 import time
 from watchdog.events import FileSystemEventHandler
 
-class OFXHandler(FileSystemEventHandler):
+class TransactionFileHandler(FileSystemEventHandler):
     def __init__(self, process_file):
         self.process_file = process_file
 
@@ -35,7 +35,7 @@ class OFXHandler(FileSystemEventHandler):
         if filename.startswith("."):
             return
 
-        if not filename.lower().endswith((".ofx", ".qfx")):
+        if not filename.lower().endswith((".ofx", ".qfx", ".csv")):
             return
 
         time.sleep(1)
