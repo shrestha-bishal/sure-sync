@@ -105,6 +105,24 @@ class WebUploadTests(unittest.TestCase):
             self.assertEqual(error.exception.status_code, 422)
             self.assertEqual(os.listdir(consume_dir), [])
 
+    def test_saving_csv_template_requires_currency(self):
+        template = {
+            "columns": {
+                "date": "Date",
+                "description": "Description",
+            },
+            "amount": {"column": "Amount"},
+        }
+
+        with self.assertRaises(HTTPException) as error:
+            asyncio.run(web_api.save_csv_template({
+                "name": "checking",
+                "template": template,
+            }))
+
+        self.assertEqual(error.exception.status_code, 400)
+        self.assertIn("requires a three-letter currency", error.exception.detail)
+
     def test_csv_preview_and_upload_use_reusable_template_account_mapping(self):
         with tempfile.TemporaryDirectory() as root:
             config_path = os.path.join(root, "config.yml")
@@ -126,6 +144,7 @@ class WebUploadTests(unittest.TestCase):
                 "encoding": "utf-8-sig",
                 "skip_rows": 0,
                 "date_format": "%Y-%m-%d",
+                "currency": "AUD",
                 "columns": {
                     "date": "Date",
                     "description": "Description",
@@ -201,11 +220,11 @@ class WebUploadTests(unittest.TestCase):
                 "encoding": "utf-8-sig",
                 "skip_rows": 0,
                 "date_format": "%Y-%m-%d",
+                "currency": "AUD",
                 "columns": {
                     "date": "Date",
                     "description": "Description",
                     "account": None,
-                    "currency": None,
                 },
                 "amount": {
                     "column": "Amount",
@@ -306,6 +325,7 @@ class WebUploadTests(unittest.TestCase):
                 "encoding": "utf-8-sig",
                 "skip_rows": 0,
                 "date_format": "%Y-%m-%d",
+                "currency": "AUD",
                 "columns": {
                     "date": "Date",
                     "description": "Description",
@@ -369,6 +389,7 @@ class WebUploadTests(unittest.TestCase):
                 "encoding": "utf-8-sig",
                 "skip_rows": 0,
                 "date_format": "%Y-%m-%d",
+                "currency": "AUD",
                 "columns": {
                     "date": "Date",
                     "description": "Description",
@@ -421,11 +442,11 @@ class WebUploadTests(unittest.TestCase):
                 "skip_rows": 0,
                 "date_format": "%Y-%m-%d",
                 "decimal_separator": ".",
+                "currency": "AUD",
                 "columns": {
                     "date": "Date",
                     "description": "Description",
                     "account": None,
-                    "currency": None,
                 },
                 "amount": {
                     "column": "Amount",

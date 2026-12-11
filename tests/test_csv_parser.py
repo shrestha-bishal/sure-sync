@@ -70,6 +70,7 @@ class CsvParserTests(unittest.TestCase):
             "encoding": "utf-8-sig",
             "skip_rows": 1,
             "date_format": "%d/%m/%Y",
+            "currency": "AUD",
             "account": "example-bank:123456",
             "columns": {
                 "date": "Posted Date",
@@ -100,7 +101,7 @@ class CsvParserTests(unittest.TestCase):
         self.assertEqual(transactions[0]["account_id"], "123456")
         self.assertEqual(str(transactions[0]["amount"]), "-12.50")
         self.assertEqual(transactions[0]["type"], "debit")
-        self.assertEqual(transactions[0]["currency"], "")
+        self.assertEqual(transactions[0]["currency"], "AUD")
         self.assertEqual(transactions[1]["type"], "credit")
         self.assertEqual(transactions[1]["account_id"], "123456")
 
@@ -217,22 +218,22 @@ class CsvParserTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match the configured account"):
             Parser().parse(path)
 
-    def test_csv_parser_handles_localized_amounts_and_currency_columns(self):
+    def test_csv_parser_uses_template_currency_for_localized_amounts(self):
         template = self._template()
         template.update({
             "delimiter": ";",
             "decimal_separator": ",",
             "thousands_separator": ".",
+            "currency": "eur",
         })
-        template["columns"]["currency"] = "Currency"
         template["amount"]["positive_is"] = "expense"
         self._write_config({"checking": template})
         path = os.path.join(self.temp_dir.name, "checking-europe.csv")
         with open(path, "w", encoding="utf-8-sig", newline="") as csv_file:
             csv_file.write(
                 "Bank statement for June\n"
-                "Posted Date;Description;Amount;Reference;Currency;Account Number\n"
-                '01/06/2026;"Coffee, shop";"1.234,56";txn-1;eur;123456\n'
+                "Posted Date;Description;Amount;Reference;Account Number\n"
+                '01/06/2026;"Coffee, shop";"1.234,56";txn-1;123456\n'
             )
 
         transactions = Parser().parse(path)
@@ -241,6 +242,14 @@ class CsvParserTests(unittest.TestCase):
         self.assertEqual(transactions[0]["type"], "debit")
         self.assertEqual(transactions[0]["currency"], "EUR")
         self.assertEqual(transactions[0]["description"], "Coffee, shop")
+
+    def test_csv_parser_requires_template_currency(self):
+        template = self._template()
+        del template["currency"]
+        self._write_config({"checking": template})
+
+        with self.assertRaisesRegex(ValueError, "requires a three-letter currency"):
+            Parser().parse(os.path.join(self.temp_dir.name, "checking-june.csv"))
 
     def test_csv_parser_rejects_debit_and_credit_amount_configuration(self):
         template = self._template()

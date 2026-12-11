@@ -340,6 +340,7 @@ async def save_csv_template(payload: dict):
 
 
 def _validate_csv_template_definition(name: str, template: dict) -> None:
+    CsvParser._get_currency(name, template.get("currency"))
     columns = template.get("columns")
     if not isinstance(columns, dict):
         raise ValueError(f"CSV template '{name}' requires a columns mapping")

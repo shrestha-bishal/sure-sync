@@ -287,6 +287,12 @@
                                 <input id="csv-filename-pattern" placeholder="checking-*.csv" required>
                             </label>
                             <label>
+                                Currency
+                                <select id="csv-currency" required>
+                                    <option value="">Choose a currency</option>
+                                </select>
+                            </label>
+                            <label>
                                 Delimiter
                                 <select id="csv-delimiter">
                                     <option value="">Detect automatically</option>
@@ -370,7 +376,6 @@
                         </div>
                         <div class="csv-template-grid">
                             <label>Account identifier column (optional) <select id="csv-column-account"></select></label>
-                            <label>Currency column (optional) <select id="csv-column-currency"></select></label>
                         </div>
 
                     </section>
