@@ -13,7 +13,7 @@ from core.models.account import Account
 from core.account_config import (
     account_ref as make_account_ref,
     load_csv_templates,
-    save_csv_templates,
+    save_csv_template_for_account,
 )
 from core.services.account_service import (
     DuplicateAccountMapping,
@@ -135,13 +135,16 @@ def _csv_preview(content, filename, encoding, delimiter, skip_rows, account_colu
         )
 
     sample_rows = []
+    sample_row_numbers = []
     account_values = set()
     account_index = headers.index(account_column) if account_column else None
     for row in reader:
         if not any(value.strip() for value in row):
             continue
+        row_number = reader.line_num + skip_rows
         if len(sample_rows) < 10:
             sample_rows.append(row)
+            sample_row_numbers.append(row_number)
         if account_index is not None and account_index < len(row):
             value = row[account_index].strip()
             if value:
@@ -157,6 +160,7 @@ def _csv_preview(content, filename, encoding, delimiter, skip_rows, account_colu
         "delimiter": delimiter,
         "columns": headers,
         "sample_rows": sample_rows,
+        "sample_row_numbers": sample_row_numbers,
         "account_values": sorted(account_values),
     }
 
@@ -195,6 +199,114 @@ async def preview_csv(
     )
 
 
+@router.post("/csv-validation")
+async def validate_csv_import(
+    request: Request,
+    filename: str,
+    template_name: str,
+    template: str,
+    selected_account_ref: str = "",
+):
+    safe_filename = _safe_upload_filename(filename)
+    if Path(safe_filename).suffix.lower() != ".csv":
+        raise HTTPException(status_code=415, detail="CSV files are required")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", template_name):
+        raise HTTPException(status_code=400, detail="Invalid CSV template name")
+
+    try:
+        template_config = json.loads(template)
+    except json.JSONDecodeError as error:
+        raise HTTPException(status_code=400, detail="Invalid CSV template data") from error
+    if not isinstance(template_config, dict):
+        raise HTTPException(status_code=400, detail="Invalid CSV template data")
+    if (
+        selected_account_ref
+        and template_config.get("account") != selected_account_ref
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Selected account does not match the template mapping",
+        )
+
+    configured_accounts = get_all_accounts()
+    if selected_account_ref:
+        account = next(
+            (
+                item
+                for item in configured_accounts
+                if item.account_ref == selected_account_ref
+            ),
+            None,
+        )
+        if account is None:
+            raise HTTPException(status_code=404, detail="Selected account not found")
+    elif configured_accounts:
+        account = configured_accounts[0]
+    else:
+        raise HTTPException(status_code=422, detail="No configured accounts found")
+
+    filename_pattern = template_config.get("filename_pattern")
+    if not isinstance(filename_pattern, str) or not filename_pattern.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="A filename pattern is required",
+        )
+    if selected_account_ref:
+        normalized_pattern = filename_pattern.strip().casefold()
+        patterns = {normalized_pattern: account.account_ref}
+        for configured_account in configured_accounts:
+            configured_import = configured_account.csv_import
+            if (
+                configured_account.account_ref != account.account_ref
+                and configured_import is not None
+                and configured_import.template != template_name
+            ):
+                existing_pattern = configured_import.filename_pattern
+                if not isinstance(existing_pattern, str) or not existing_pattern.strip():
+                    raise HTTPException(
+                        status_code=422,
+                        detail=(
+                            f"Account '{configured_account.account_ref}' requires "
+                            "a filename pattern"
+                        ),
+                    )
+                normalized_existing = existing_pattern.strip().casefold()
+                if normalized_existing in patterns:
+                    assigned_account_ref = (
+                        configured_account.account_ref
+                        if normalized_existing == normalized_pattern
+                        else patterns[normalized_existing]
+                    )
+                    raise HTTPException(
+                        status_code=422,
+                        detail=(
+                            f"Filename pattern '{existing_pattern.strip()}' is "
+                            f"already assigned to account "
+                            f"'{assigned_account_ref}'"
+                        ),
+                    )
+                patterns[normalized_existing] = configured_account.account_ref
+
+    content = await _read_limited_body(request)
+    if not content:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+
+    with tempfile.TemporaryDirectory(prefix="sure-sync-csv-validation-") as temp_dir:
+        file_path = Path(temp_dir) / safe_filename
+        file_path.write_bytes(content)
+        try:
+            return CsvParser().parse(
+                str(file_path),
+                template_name,
+                template_override=template_config,
+                account_override=account,
+                collect_errors=True,
+                validate_account_identifier=bool(selected_account_ref),
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+
 @router.post("/csv-templates")
 async def save_csv_template(payload: dict):
     name = payload.get("name")
@@ -223,21 +335,18 @@ async def save_csv_template(payload: dict):
             columns,
             CsvParser._get_amount_columns(name, amount),
         )
-        if (
-            not column_headers.get("currency")
-            and not template.get("currency")
-        ):
-            raise ValueError(
-                f"CSV template '{name}' requires a currency column or default"
-            )
-        CsvParser._get_account(name, template.get("account"))
+        selected_account_ref = template.get("account")
+        if not isinstance(selected_account_ref, str) or not selected_account_ref:
+            raise ValueError(f"CSV template '{name}' requires a Sure account")
+        saved_template = save_csv_template_for_account(
+            name,
+            template,
+            selected_account_ref,
+        )
     except (AttributeError, TypeError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
-    templates = load_csv_templates()
-    templates[name] = template
-    save_csv_templates(templates)
-    return {"name": name, "template": template, "success": True}
+    return {"name": name, "template": saved_template, "success": True}
 
 
 @router.post("/uploads")
@@ -378,6 +487,8 @@ async def create_accounts(account: Account):
         create_account(account)
     except DuplicateAccountMapping as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
     return {"account": _account_response(account), "success": True}
 
 @router.get("/accounts")
@@ -397,6 +508,8 @@ async def edit_account(account_ref: str, account: Account):
         success = update_account(account_ref, account)
     except DuplicateAccountMapping as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
     if not success:
         raise HTTPException(status_code=404, detail="Account not found")
     return {"success": True}

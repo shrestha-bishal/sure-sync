@@ -6,7 +6,7 @@ import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
-from core.account_config import account_ref, load_accounts, load_csv_templates
+from core.account_config import load_accounts, load_csv_templates
 
 
 def csv_metadata_path(file_path):
@@ -20,16 +20,26 @@ class CsvParser:
         self,
         file_path,
         template_name=None,
+        template_override=None,
+        account_override=None,
+        collect_errors=False,
+        validate_account_identifier=True,
     ):
-        template_name, template, metadata = self._find_template(
-            file_path,
-            template_name,
-        )
+        if template_override is None:
+            template_name, template, _ = self._find_template(
+                file_path,
+                template_name,
+            )
+        else:
+            if not isinstance(template_name, str) or not template_name:
+                raise ValueError("CSV template name is required")
+            if not isinstance(template_override, dict):
+                raise ValueError("CSV template definition must be an object")
+            template = template_override
         delimiter = template.get("delimiter", ",")
         encoding = template.get("encoding", "utf-8-sig")
         skip_rows = template.get("skip_rows", 0)
         date_format = template.get("date_format")
-        currency_default = template.get("currency")
 
         if (
             not isinstance(delimiter, str)
@@ -72,16 +82,9 @@ class CsvParser:
             columns,
             amount_columns,
         )
-        if currency_default is not None and not isinstance(currency_default, str):
-            raise ValueError(
-                f"CSV template '{template_name}' currency must be a string"
-            )
-        currency_default = currency_default.strip() if currency_default else None
-        if not column_headers.get("currency") and not currency_default:
-            raise ValueError(
-                f"CSV template '{template_name}' requires a currency column or default"
-            )
-        account = self._get_account(template_name, template.get("account"))
+        account = account_override
+        if account is None:
+            account = self._get_account(template_name, template.get("account"))
 
         decimal_separator = template.get("decimal_separator", ".")
         default_thousands_separator = (
@@ -98,6 +101,8 @@ class CsvParser:
         )
 
         transactions = []
+        validation_errors = []
+        error_count = 0
         with open(file_path, "r", encoding=encoding, newline="") as csv_file:
             for _ in range(skip_rows):
                 if csv_file.readline() == "":
@@ -122,8 +127,8 @@ class CsvParser:
                     if isinstance(value, str)
                 ):
                     continue
-                transactions.append(
-                    self._parse_row(
+                try:
+                    transaction = self._parse_row(
                         row,
                         row_number,
                         template_name,
@@ -131,12 +136,38 @@ class CsvParser:
                         column_headers,
                         amount_columns,
                         date_format,
-                        currency_default,
                         decimal_separator,
                         thousands_separator,
+                        validate_account_identifier,
                     )
-                )
+                except ValueError as error:
+                    if not collect_errors:
+                        raise
+                    error_count += 1
+                    if len(validation_errors) < 100:
+                        error_message = str(error)
+                        column_match = re.search(
+                            r"column '(.+)'",
+                            error_message,
+                        )
+                        validation_errors.append({
+                            "row": row_number,
+                            "message": error_message,
+                            "column": (
+                                column_match.group(1)
+                                if column_match
+                                else None
+                            ),
+                            "values": [row.get(header) or "" for header in headers],
+                        })
+                    continue
+                transactions.append(transaction)
 
+        if collect_errors:
+            return {
+                "error_count": error_count,
+                "errors": validation_errors,
+            }
         return transactions
 
     @staticmethod
@@ -172,100 +203,87 @@ class CsvParser:
 
         filename = os.path.basename(file_path).casefold()
         matches = []
-        for name, template in templates.items():
-            if not isinstance(name, str) or not isinstance(template, dict):
-                raise ValueError("Each CSV template must be a named YAML mapping")
-            pattern = template.get("filename_pattern")
-            if pattern is None:
+
+        for account in load_accounts():
+            csv_import = account.csv_import
+            if csv_import is None:
                 continue
-            if not isinstance(pattern, str) or not pattern:
+            pattern = csv_import.filename_pattern
+            if not isinstance(pattern, str) or not pattern.strip():
                 raise ValueError(
-                    f"CSV template '{name}' requires a filename_pattern"
+                    f"Account '{account.account_ref}' has an invalid "
+                    "CSV filename_pattern"
                 )
             if fnmatch.fnmatchcase(filename, pattern.casefold()):
-                matches.append((name, template))
+                template = templates.get(csv_import.template)
+                if not isinstance(template, dict):
+                    raise ValueError(
+                        f"CSV template '{csv_import.template}' configured for "
+                        f"account '{account.account_ref}' is not configured"
+                    )
+                matches.append((csv_import.template, template))
 
-        if not matches:
-            raise ValueError(
-                f"No CSV template matches filename '{os.path.basename(file_path)}'"
-            )
         if len(matches) > 1:
             names = ", ".join(name for name, _ in matches)
             raise ValueError(
                 f"Filename matches multiple CSV templates: {names}"
             )
-        name, template = matches[0]
-        return name, template, metadata
+        if matches:
+            name, template = matches[0]
+            return name, template, metadata
+
+        raise ValueError(
+            f"No CSV template matches filename '{os.path.basename(file_path)}'"
+        )
 
     @staticmethod
     def _get_account(template_name, source_account_ref):
-        if not isinstance(source_account_ref, str) or not source_account_ref.strip():
-            raise ValueError(
-                f"CSV template '{template_name}' requires account to reference "
-                "one configured account"
-            )
-        for account in load_accounts():
+        matching_account_imports = [
+            account
+            for account in load_accounts()
             if (
-                account_ref(account.bank_id, account.account_id)
-                == source_account_ref.strip()
-            ):
-                return account
-        raise ValueError(
-            f"CSV template '{template_name}' account does not "
-            "reference a configured account"
-        )
+                account.csv_import is not None
+                and account.csv_import.template == template_name
+            )
+        ]
+
+        if not matching_account_imports:
+            raise ValueError(
+                f"CSV template '{template_name}' is not configured for "
+                "a single account"
+            )
+        if len(matching_account_imports) > 1:
+            refs = ", ".join(
+                account.account_ref for account in matching_account_imports
+            )
+            raise ValueError(
+                f"CSV template '{template_name}' is configured for "
+                f"multiple accounts: {refs}"
+            )
+        return matching_account_imports[0]
 
     @staticmethod
     def _get_amount_columns(template_name, amount_config):
         amount_column = amount_config.get("column")
-        debit_column = amount_config.get("debit_column")
-        credit_column = amount_config.get("credit_column")
-
-        for key, value in (
-            ("column", amount_column),
-            ("debit_column", debit_column),
-            ("credit_column", credit_column),
+        if not isinstance(amount_column, str) or not amount_column.strip():
+            raise ValueError(
+                f"CSV template '{template_name}' amount.column "
+                "must be a non-empty string"
+            )
+        amount_column = amount_column.strip()
+        positive_is = amount_config.get("positive_is")
+        if (
+            not isinstance(positive_is, str)
+            or positive_is not in {"income", "expense"}
         ):
-            if value is not None and (
-                not isinstance(value, str) or not value.strip()
-            ):
-                raise ValueError(
-                    f"CSV template '{template_name}' amount.{key} "
-                    "must be a non-empty string"
-                )
-        amount_column = amount_column.strip() if amount_column else None
-        debit_column = debit_column.strip() if debit_column else None
-        credit_column = credit_column.strip() if credit_column else None
-
-        if amount_column:
-            if debit_column or credit_column:
-                raise ValueError(
-                    f"CSV template '{template_name}' must use either an amount "
-                    "column or debit/credit columns"
-                )
-            positive_is = amount_config.get("positive_is")
-            if (
-                not isinstance(positive_is, str)
-                or positive_is not in {"income", "expense"}
-            ):
-                raise ValueError(
-                    f"CSV template '{template_name}' amount.positive_is "
-                    "must be 'income' or 'expense'"
-                )
-            return {
-                "column": amount_column,
-                "positive_is": positive_is,
-            }
-
-        if debit_column and credit_column:
-            return {
-                "debit_column": debit_column,
-                "credit_column": credit_column,
-            }
-        raise ValueError(
-            f"CSV template '{template_name}' requires amount.column with "
-            "positive_is, or both debit_column and credit_column"
-        )
+            raise ValueError(
+                f"CSV template '{template_name}' amount.positive_is "
+                "must be 'income' or 'expense'"
+            )
+        return {
+            "column": amount_column,
+            "positive_is": positive_is,
+        }
 
     @staticmethod
     def _get_column_headers(template_name, columns, amount_columns):
@@ -289,7 +307,7 @@ class CsvParser:
             )
         result["account"] = account_column.strip() if account_column else None
 
-        for field in ("currency", "id"):
+        for field in ("currency",):
             value = columns.get(field)
             if value is not None and (
                 not isinstance(value, str) or not value.strip()
@@ -399,9 +417,9 @@ class CsvParser:
         column_headers,
         amount_columns,
         date_format,
-        currency_default,
         decimal_separator,
         thousands_separator,
+        validate_account_identifier,
     ):
         try:
             transaction_date = datetime.strptime(
@@ -424,77 +442,37 @@ class CsvParser:
                     f"CSV template '{template_name}' row {row_number} has no "
                     f"account identifier in column '{column_headers['account']}'"
                 )
-            if csv_account_value != account.account_id:
+            if (
+                validate_account_identifier
+                and csv_account_value != account.account_id
+            ):
                 raise ValueError(
                     f"CSV template '{template_name}' row {row_number} has an "
-                    "account identifier that does not match the configured account"
+                    "account identifier that does not match the configured account "
+                    f"in column '{column_headers['account']}'"
                 )
-        transaction_id = (
-            (row.get(column_headers["id"]) or "").strip()
-            if column_headers["id"]
-            else None
-        )
         currency_header = column_headers["currency"]
         currency = (
             (row.get(currency_header) or "").strip()
             if currency_header
             else ""
-        ) or currency_default
-        if not currency:
-            raise ValueError(
-                f"CSV template '{template_name}' row {row_number} has no currency"
-            )
+        )
 
-        if "column" in amount_columns:
-            amount = self._parse_decimal(
-                row.get(amount_columns["column"]),
-                template_name,
-                row_number,
-                amount_columns["column"],
-                decimal_separator,
-                thousands_separator,
-            )
-            nature = amount_columns["positive_is"]
-            if amount < 0:
-                nature = "expense" if nature == "income" else "income"
-        else:
-            debit_value = (row.get(amount_columns["debit_column"]) or "").strip()
-            credit_value = (row.get(amount_columns["credit_column"]) or "").strip()
-            if debit_value and credit_value:
-                raise ValueError(
-                    f"CSV template '{template_name}' row {row_number} has both "
-                    "debit and credit amounts"
-                )
-            if not debit_value and not credit_value:
-                raise ValueError(
-                    f"CSV template '{template_name}' row {row_number} has no "
-                    "debit or credit amount"
-                )
-            if debit_value:
-                amount = -abs(self._parse_decimal(
-                    debit_value,
-                    template_name,
-                    row_number,
-                    amount_columns["debit_column"],
-                    decimal_separator,
-                    thousands_separator,
-                ))
-                nature = "expense"
-            else:
-                amount = abs(self._parse_decimal(
-                    credit_value,
-                    template_name,
-                    row_number,
-                    amount_columns["credit_column"],
-                    decimal_separator,
-                    thousands_separator,
-                ))
-                nature = "income"
+        amount = self._parse_decimal(
+            row.get(amount_columns["column"]),
+            template_name,
+            row_number,
+            amount_columns["column"],
+            decimal_separator,
+            thousands_separator,
+        )
+        nature = amount_columns["positive_is"]
+        if amount < 0:
+            nature = "expense" if nature == "income" else "income"
 
         return {
             "bank_id": account.bank_id,
             "account_id": account.account_id,
-            "transaction_id": transaction_id,
             "type": "credit" if nature == "income" else "debit",
             "date": transaction_date,
             "amount": amount,

@@ -7,6 +7,11 @@ def account_ref(bank_id: str | None, account_id: str) -> str:
     return f"{bank_id or ''}:{account_id}"
 
 
+class CsvImport(SQLModel):
+    template: str = Field(min_length=1)
+    filename_pattern: str | None = Field(default=None, min_length=1)
+
+
 class Account(SQLModel):
     sure_account_id: str = Field(min_length=1)
     bank_name: str
@@ -14,6 +19,7 @@ class Account(SQLModel):
     account_name: str
     bank_id: str | None = None
     notes: str | None = None
+    csv_import: CsvImport | None = None
 
     @property
     def account_ref(self) -> str:

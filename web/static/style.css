@@ -579,6 +579,10 @@ body {
     color: #9ca3af; /* gray placeholder look */
 }
 
+.modal select.csv-placeholder {
+    color: #9ca3af;
+}
+
 .modal select option {
     color: #111827; /* normal options */
 }
@@ -699,6 +703,22 @@ body {
     margin-top: 20px;
 }
 
+#csv-import-back {
+    margin-right: auto;
+}
+
+#csv-import-next,
+#csv-import-submit {
+    margin-left: auto;
+}
+
+#csv-import-next:disabled {
+    transform: none;
+    background: #9ca3af;
+    color: #f3f4f6;
+    cursor: not-allowed;
+}
+
 .csv-import-summary {
     display: grid;
     grid-template-columns: minmax(120px, 0.4fr) minmax(0, 1fr);
@@ -777,6 +797,48 @@ body {
 
 .csv-preview th {
     background: #f9fafb;
+}
+
+.csv-preview td.csv-preview-cell-error {
+    border-color: #dc2626;
+    background: #fef2f2;
+    box-shadow: inset 1px 0 #dc2626;
+}
+
+.csv-validation-summary {
+    margin: 12px 0;
+    border: 1px solid #bbf7d0;
+    border-radius: 8px;
+    padding: 10px 12px;
+    background: #f0fdf4;
+    color: #166534;
+    font-size: 13px;
+}
+
+.csv-validation-summary.has-errors {
+    border-color: #fecaca;
+    background: #fef2f2;
+    color: #b91c1c;
+}
+
+.csv-validation-summary ul {
+    max-height: 140px;
+    margin: 8px 0 0;
+    overflow-y: auto;
+    padding-left: 20px;
+}
+
+.csv-validation-summary details {
+    margin-top: 8px;
+}
+
+.csv-validation-summary summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.csv-validation-summary:empty {
+    display: none;
 }
 
 .csv-template-account-options {

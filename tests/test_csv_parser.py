@@ -28,6 +28,8 @@ class CsvParserTests(unittest.TestCase):
         self.addCleanup(self.config_patch.stop)
 
     def _write_config(self, templates):
+        template_names = list(templates)
+        first_template = template_names[0] if template_names else None
         with open(self.config_path, "w", encoding="utf-8") as config_file:
             yaml.safe_dump(
                 {
@@ -38,6 +40,14 @@ class CsvParserTests(unittest.TestCase):
                             "account_id": "123456",
                             "account_name": "Checking",
                             "bank_id": "example-bank",
+                            "csv_import": (
+                                {
+                                    "template": first_template,
+                                    "filename_pattern": "checking-*.csv",
+                                }
+                                if first_template
+                                else None
+                            ),
                         },
                         {
                             "sure_account_id": "sure-456",
@@ -45,6 +55,7 @@ class CsvParserTests(unittest.TestCase):
                             "account_id": "654321",
                             "account_name": "Savings",
                             "bank_id": "example-bank",
+                            "csv_import": None,
                         },
                     ],
                     "csv_templates": templates,
@@ -55,17 +66,14 @@ class CsvParserTests(unittest.TestCase):
 
     def _template(self):
         return {
-            "filename_pattern": "checking-*.csv",
             "delimiter": ",",
             "encoding": "utf-8-sig",
             "skip_rows": 1,
             "date_format": "%d/%m/%Y",
-            "currency": "AUD",
             "account": "example-bank:123456",
             "columns": {
                 "date": "Posted Date",
                 "description": "Description",
-                "id": "Reference",
                 "account": "Account Number",
             },
             "amount": {
@@ -90,10 +98,9 @@ class CsvParserTests(unittest.TestCase):
         self.assertEqual(len(transactions), 2)
         self.assertEqual(transactions[0]["bank_id"], "example-bank")
         self.assertEqual(transactions[0]["account_id"], "123456")
-        self.assertEqual(transactions[0]["transaction_id"], "txn-1")
         self.assertEqual(str(transactions[0]["amount"]), "-12.50")
         self.assertEqual(transactions[0]["type"], "debit")
-        self.assertEqual(transactions[0]["currency"], "AUD")
+        self.assertEqual(transactions[0]["currency"], "")
         self.assertEqual(transactions[1]["type"], "credit")
         self.assertEqual(transactions[1]["account_id"], "123456")
 
@@ -108,8 +115,16 @@ class CsvParserTests(unittest.TestCase):
     def test_csv_without_account_column_uses_template_account(self):
         template = self._template()
         template["columns"]["account"] = None
-        template["account"] = "example-bank:654321"
         self._write_config({"checking": template})
+        with open(self.config_path, "r", encoding="utf-8") as config_file:
+            config = yaml.safe_load(config_file)
+        config["accounts"][0]["csv_import"] = None
+        config["accounts"][1]["csv_import"] = {
+            "template": "checking",
+            "filename_pattern": "checking-*.csv",
+        }
+        with open(self.config_path, "w", encoding="utf-8") as config_file:
+            yaml.safe_dump(config, config_file, sort_keys=False)
         path = os.path.join(self.temp_dir.name, "checking-june.csv")
         with open(path, "w", encoding="utf-8", newline="") as csv_file:
             csv_file.write(
@@ -124,10 +139,54 @@ class CsvParserTests(unittest.TestCase):
         self.assertEqual(transactions[0]["bank_id"], "example-bank")
         self.assertEqual(transactions[0]["account_id"], "654321")
 
+    def test_account_csv_import_selects_template_and_account(self):
+        template = self._template()
+        template.pop("account", None)
+        template.pop("filename_pattern", None)
+        template["columns"]["account"] = None
+        self._write_config({"checking": template})
+
+        with open(self.config_path, "r", encoding="utf-8") as config_file:
+            config = yaml.safe_load(config_file)
+        config["accounts"][0]["csv_import"] = {
+            "template": "checking",
+            "filename_pattern": "checking-*.csv",
+        }
+        with open(self.config_path, "w", encoding="utf-8") as config_file:
+            yaml.safe_dump(config, config_file, sort_keys=False)
+
+        path = os.path.join(self.temp_dir.name, "checking-june.csv")
+        with open(path, "w", encoding="utf-8", newline="") as csv_file:
+            csv_file.write(
+                "Bank statement for June\n"
+                "Posted Date,Description,Amount,Reference\n"
+                "01/06/2026,Coffee,-12.50,txn-1\n"
+            )
+
+        transactions = Parser().parse(path)
+
+        self.assertEqual(len(transactions), 1)
+        self.assertEqual(transactions[0]["bank_id"], "example-bank")
+        self.assertEqual(transactions[0]["account_id"], "123456")
+
+    def test_csv_import_without_filename_pattern_is_rejected(self):
+        self._write_config({"checking": self._template()})
+        with open(self.config_path, "r", encoding="utf-8") as config_file:
+            config = yaml.safe_load(config_file)
+        config["accounts"][0]["csv_import"]["filename_pattern"] = None
+        with open(self.config_path, "w", encoding="utf-8") as config_file:
+            yaml.safe_dump(config, config_file, sort_keys=False)
+
+        path = os.path.join(self.temp_dir.name, "statement.csv")
+        with open(path, "w", encoding="utf-8") as csv_file:
+            csv_file.write("")
+
+        with self.assertRaisesRegex(ValueError, "invalid CSV filename_pattern"):
+            Parser().parse(path)
+
     def test_csv_upload_metadata_uses_template_account(self):
         template = self._template()
         template["columns"]["account"] = None
-        template["account"] = "example-bank:654321"
         self._write_config({"checking": template})
         path = os.path.join(self.temp_dir.name, "uploaded-checking.csv")
         with open(path, "w", encoding="utf-8", newline="") as csv_file:
@@ -143,7 +202,7 @@ class CsvParserTests(unittest.TestCase):
 
         transactions = Parser().parse(path)
 
-        self.assertEqual(transactions[0]["account_id"], "654321")
+        self.assertEqual(transactions[0]["account_id"], "123456")
 
     def test_csv_rejects_account_identifier_that_does_not_match_template(self):
         self._write_config({"checking": self._template()})
@@ -157,29 +216,6 @@ class CsvParserTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "does not match the configured account"):
             Parser().parse(path)
-
-    def test_csv_parser_supports_separate_debit_and_credit_columns(self):
-        template = self._template()
-        template["amount"] = {
-            "debit_column": "Withdrawal",
-            "credit_column": "Deposit",
-        }
-        self._write_config({"checking": template})
-        path = os.path.join(self.temp_dir.name, "checking-june.csv")
-        with open(path, "w", encoding="utf-8", newline="") as csv_file:
-            csv_file.write(
-                "Bank statement for June\n"
-                "Posted Date,Description,Withdrawal,Deposit,Reference,Account Number\n"
-                "01/06/2026,Coffee,12.50,,txn-1,123456\n"
-                "02/06/2026,Salary,,1500.00,txn-2,123456\n"
-            )
-
-        transactions = Parser().parse(path)
-
-        self.assertEqual(str(transactions[0]["amount"]), "-12.50")
-        self.assertEqual(transactions[0]["type"], "debit")
-        self.assertEqual(str(transactions[1]["amount"]), "1500.00")
-        self.assertEqual(transactions[1]["type"], "credit")
 
     def test_csv_parser_handles_localized_amounts_and_currency_columns(self):
         template = self._template()
@@ -206,23 +242,16 @@ class CsvParserTests(unittest.TestCase):
         self.assertEqual(transactions[0]["currency"], "EUR")
         self.assertEqual(transactions[0]["description"], "Coffee, shop")
 
-    def test_csv_parser_rejects_rows_with_both_debit_and_credit(self):
+    def test_csv_parser_rejects_debit_and_credit_amount_configuration(self):
         template = self._template()
         template["amount"] = {
             "debit_column": "Withdrawal",
             "credit_column": "Deposit",
         }
         self._write_config({"checking": template})
-        path = os.path.join(self.temp_dir.name, "checking-june.csv")
-        with open(path, "w", encoding="utf-8", newline="") as csv_file:
-            csv_file.write(
-                "Bank statement for June\n"
-                "Posted Date,Description,Withdrawal,Deposit,Reference,Account Number\n"
-                "01/06/2026,Invalid,12.50,5.00,txn-1,123456\n"
-            )
 
-        with self.assertRaisesRegex(ValueError, "both debit and credit amounts"):
-            Parser().parse(path)
+        with self.assertRaisesRegex(ValueError, "amount.column"):
+            Parser().parse(os.path.join(self.temp_dir.name, "checking-june.csv"))
 
     def test_csv_parser_reports_invalid_dates(self):
         self._write_config({"checking": self._template()})
@@ -296,6 +325,14 @@ class CsvParserTests(unittest.TestCase):
             "checking": template,
             "other-checking": second_template,
         })
+        with open(self.config_path, "r", encoding="utf-8") as config_file:
+            config = yaml.safe_load(config_file)
+        config["accounts"][1]["csv_import"] = {
+            "template": "other-checking",
+            "filename_pattern": "checking-*.csv",
+        }
+        with open(self.config_path, "w", encoding="utf-8") as config_file:
+            yaml.safe_dump(config, config_file, sort_keys=False)
         path = os.path.join(self.temp_dir.name, "checking-june.csv")
         with open(path, "w", encoding="utf-8") as csv_file:
             csv_file.write("")

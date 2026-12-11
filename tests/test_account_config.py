@@ -148,6 +148,72 @@ class AccountConfigTests(unittest.TestCase):
         self.assertIsNone(loaded[0].bank_id)
         self.assertEqual(loaded[0].account_ref, ":123456789")
 
+    def test_account_csv_import_round_trips_and_is_nullable(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            csv_import={
+                "template": "checking",
+                "filename_pattern": "checking-*.csv",
+            },
+        )
+
+        account_config.save_accounts([account])
+        loaded = account_config.load_accounts()
+
+        self.assertEqual(loaded[0].csv_import.template, "checking")
+        self.assertEqual(
+            loaded[0].csv_import.filename_pattern,
+            "checking-*.csv",
+        )
+
+        account_config.save_accounts([loaded[0].model_copy(update={"csv_import": None})])
+        self.assertIsNone(account_config.load_accounts()[0].csv_import)
+
+    def test_account_csv_import_filename_patterns_must_be_unique(self):
+        accounts = [
+            Account(
+                sure_account_id="42",
+                bank_name="Example Bank",
+                account_id="123",
+                account_name="Checking",
+                csv_import={
+                    "template": "checking",
+                    "filename_pattern": "checking-*.csv",
+                },
+            ),
+            Account(
+                sure_account_id="43",
+                bank_name="Example Bank",
+                account_id="456",
+                account_name="Savings",
+                csv_import={
+                    "template": "savings",
+                    "filename_pattern": "CHECKING-*.CSV",
+                },
+            ),
+        ]
+
+        with self.assertRaisesRegex(ValueError, "already assigned"):
+            account_config.save_accounts(accounts)
+
+    def test_account_csv_import_requires_a_filename_pattern(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123",
+            account_name="Checking",
+            csv_import={
+                "template": "checking",
+                "filename_pattern": None,
+            },
+        )
+
+        with self.assertRaisesRegex(ValueError, "requires a CSV filename pattern"):
+            account_config.save_accounts([account])
+
     def test_save_accounts_preserves_csv_templates(self):
         csv_templates = {
             "checking": {

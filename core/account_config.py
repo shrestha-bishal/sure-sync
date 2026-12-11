@@ -6,7 +6,7 @@ from contextlib import contextmanager
 import yaml
 
 from core.config import CONFIG_PATH
-from core.models.account import Account, account_ref
+from core.models.account import Account, CsvImport, account_ref
 
 
 @contextmanager
@@ -37,6 +37,9 @@ def _normalize_account(account: Account) -> Account:
     data = account.model_dump()
     if not data.get("bank_id"):
         data["bank_id"] = None
+    csv_import = data.get("csv_import")
+    if csv_import and isinstance(csv_import.get("filename_pattern"), str):
+        csv_import["filename_pattern"] = csv_import["filename_pattern"].strip()
     return Account.model_validate(data)
 
 
@@ -149,6 +152,25 @@ def _write_config(config: dict) -> None:
             os.unlink(temporary_path)
 
 
+def _validate_csv_import_patterns(accounts: list[Account]) -> None:
+    patterns = {}
+    for account in accounts:
+        if account.csv_import is None:
+            continue
+        pattern = account.csv_import.filename_pattern
+        if not isinstance(pattern, str) or not pattern:
+            raise ValueError(
+                f"Account '{account.account_ref}' requires a CSV filename pattern"
+            )
+        normalized_pattern = pattern.casefold()
+        if normalized_pattern in patterns:
+            raise ValueError(
+                f"CSV filename pattern '{pattern}' is already assigned to "
+                f"account '{patterns[normalized_pattern]}'"
+            )
+        patterns[normalized_pattern] = account.account_ref
+
+
 def _load_config_for_update():
     try:
         config = _read_config()
@@ -164,6 +186,7 @@ def _load_config_for_update():
 def save_accounts(accounts: list[Account]) -> None:
     refs = set()
     serialized_accounts = []
+    normalized_accounts = []
     for account in accounts:
         account = _normalize_account(Account.model_validate(account))
         ref = account_ref(account.bank_id, account.account_id)
@@ -172,8 +195,10 @@ def save_accounts(accounts: list[Account]) -> None:
         if ref in refs:
             raise ValueError(f"Duplicate account mapping for '{ref}'")
         refs.add(ref)
+        normalized_accounts.append(account)
         serialized_accounts.append(account.model_dump())
 
+    _validate_csv_import_patterns(normalized_accounts)
     config = _load_config_for_update()
     config["accounts"] = serialized_accounts
     _write_config(config)
@@ -185,6 +210,77 @@ def save_csv_templates(templates: dict) -> None:
     config = _load_config_for_update()
     config["csv_templates"] = templates
     _write_config(config)
+
+
+def save_csv_template_for_account(
+    template_name: str,
+    template: dict,
+    selected_account_ref: str,
+) -> dict:
+    config = _load_config_for_update()
+    raw_accounts = config.get("accounts")
+    if not isinstance(raw_accounts, list):
+        raise ValueError("Account config must contain an 'accounts' list")
+
+    accounts = [
+        _normalize_account(Account.model_validate(raw_account))
+        for raw_account in raw_accounts
+    ]
+    selected_index = next(
+        (
+            index
+            for index, account in enumerate(accounts)
+            if account_ref(account.bank_id, account.account_id)
+            == selected_account_ref
+        ),
+        None,
+    )
+    if selected_index is None:
+        raise ValueError(
+            f"Selected account '{selected_account_ref}' is not configured"
+        )
+
+    filename_pattern = template.get("filename_pattern")
+    if not isinstance(filename_pattern, str) or not filename_pattern.strip():
+        raise ValueError("CSV filename pattern is required")
+    filename_pattern = filename_pattern.strip()
+
+    saved_template = dict(template)
+    saved_template["account"] = selected_account_ref
+    saved_template["filename_pattern"] = filename_pattern
+
+    for index, account in enumerate(accounts):
+        if (
+            index != selected_index
+            and account.csv_import is not None
+            and account.csv_import.template == template_name
+        ):
+            accounts[index] = account.model_copy(
+                update={"csv_import": None}
+            )
+
+    selected_account = accounts[selected_index]
+    accounts[selected_index] = selected_account.model_copy(
+        update={
+            "csv_import": CsvImport(
+                template=template_name,
+                filename_pattern=filename_pattern,
+            )
+        }
+    )
+    _validate_csv_import_patterns(accounts)
+
+    templates = config.get("csv_templates", {})
+    if templates is None:
+        templates = {}
+    if not isinstance(templates, dict):
+        raise ValueError("'csv_templates' must be a YAML mapping")
+    templates[template_name] = saved_template
+
+    config["accounts"] = [account.model_dump() for account in accounts]
+    config["csv_templates"] = templates
+    _write_config(config)
+    return saved_template
 
 
 def config_is_initialized() -> bool:
