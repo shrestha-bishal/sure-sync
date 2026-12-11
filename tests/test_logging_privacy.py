@@ -131,7 +131,6 @@ class LoggingPrivacyTests(unittest.TestCase):
         )
 
         with (
-            patch.object(processor, "_load_valid_mappings", return_value={}),
             patch("worker.processors.ofx_processor.log") as log_mock,
             patch("worker.processors.ofx_processor.move"),
             patch(
@@ -147,6 +146,30 @@ class LoggingPrivacyTests(unittest.TestCase):
         self.assertNotIn("source-987654", output)
         failure = stats.on_failure.call_args.args[1]
         self.assertIn("xxx3456:xxx7654", str(failure))
+
+    def test_worker_reuses_startup_mappings_for_each_file(self):
+        parser = Mock()
+        parser.parse.side_effect = ValueError("invalid test file")
+        api_client = Mock()
+        processor = OFXProcessor(
+            parser=parser,
+            api_client=api_client,
+            valid_mappings={},
+            stats=Mock(),
+        )
+
+        with (
+            patch("worker.processors.ofx_processor.log"),
+            patch("worker.processors.ofx_processor.move"),
+            patch(
+                "worker.processors.ofx_processor.archive_file",
+                return_value="failed.ofx",
+            ),
+        ):
+            processor.process("first.ofx")
+            processor.process("second.ofx")
+
+        api_client.get_accounts.assert_not_called()
 
     def test_invalid_mapping_logs_mask_source_and_sure_ids(self):
         account = Account(
@@ -217,17 +240,12 @@ class LoggingPrivacyTests(unittest.TestCase):
         processor = OFXProcessor(
             parser=parser,
             api_client=api_client,
-            valid_mappings={},
+            valid_mappings={"bank-123456:source-987654": account},
             stats=Mock(),
             show_transactions=True,
         )
 
         with (
-            patch.object(
-                processor,
-                "_load_valid_mappings",
-                return_value={"bank-123456:source-987654": account},
-            ),
             patch("worker.processors.ofx_processor.create_transaction"),
             patch("worker.processors.ofx_processor.upsert_account_sync"),
             patch("worker.processors.ofx_processor.move"),
@@ -312,17 +330,12 @@ class LoggingPrivacyTests(unittest.TestCase):
         processor = OFXProcessor(
             parser=parser,
             api_client=api_client,
-            valid_mappings={},
+            valid_mappings={"bank-123456:source-987654": account},
             stats=Mock(),
             dry_run=True,
         )
 
         with (
-            patch.object(
-                processor,
-                "_load_valid_mappings",
-                return_value={"bank-123456:source-987654": account},
-            ),
             patch("worker.processors.ofx_processor.create_transaction") as store,
             patch("worker.processors.ofx_processor.upsert_account_sync") as sync,
             patch("worker.processors.ofx_processor.move") as move_file,

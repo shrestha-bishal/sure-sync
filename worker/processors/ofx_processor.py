@@ -52,7 +52,8 @@ class OFXProcessor:
 
         # Processing the data
         try:
-            self.valid_mappings = self._load_valid_mappings()
+            if self.valid_mappings is None:
+                self.valid_mappings = self._load_valid_mappings()
             parsed_data = self.parser.parse(file_path)
             log(f"Parsed data from {file_name}")
 

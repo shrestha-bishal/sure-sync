@@ -281,10 +281,6 @@ class CsvParserTests(unittest.TestCase):
             json.dump({"csv_template": "checking"}, metadata_file)
 
         api_client = Mock()
-        api_client.get_accounts.return_value = [
-            {"id": "sure-123"},
-            {"id": "sure-456"},
-        ]
         api_client.get_transactions_by_date.return_value = []
         api_client.create_transaction.return_value = SimpleNamespace(
             is_duplicate=False,
@@ -294,7 +290,10 @@ class CsvParserTests(unittest.TestCase):
         processor = OFXProcessor(
             parser=Parser(),
             api_client=api_client,
-            valid_mappings={},
+            valid_mappings={
+                account.account_ref: account
+                for account in account_config.load_accounts()
+            },
             stats=Mock(),
         )
 
@@ -315,6 +314,7 @@ class CsvParserTests(unittest.TestCase):
             call.args[1].account_id for call in create.call_args_list
         }
         self.assertEqual(created_account_ids, {"sure-123"})
+        api_client.get_accounts.assert_not_called()
         self.assertTrue(os.path.isfile(archive_path))
         self.assertFalse(os.path.exists(metadata_path))
 
