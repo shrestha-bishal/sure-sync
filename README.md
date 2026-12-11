@@ -233,8 +233,7 @@ The worker reloads mappings before processing each OFX or QFX file, so account m
 ### Logs
 - Provides real-time visibility into system activity, including transaction processing, errors, and background job execution.
   
-<img width="813" height="293" alt="image" src="https://github.com/user-attachments/assets/980dbeae-1f8d-40ba-8b17-8f18693f4197" />
-<img width="651" height="111" alt="image" src="https://github.com/user-attachments/assets/a78d7eaf-35c0-426f-bdb7-4bbbb2f84db5" />
+<img width="773" height="369" alt="image" src="https://github.com/user-attachments/assets/b9c31b96-5539-4c9c-98dc-edaf2a9fff22" />
 <img width="614" height="48" alt="image" src="https://github.com/user-attachments/assets/80d7c0bb-4dc3-4bf3-91b6-d8578ac891ae" />
 
 ### Contributing
