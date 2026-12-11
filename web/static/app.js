@@ -6,6 +6,7 @@ let csvTemplateSettingsLoad = Promise.resolve();
 let csvWizardFile = null;
 let csvWizardTemplates = {};
 let csvWizardAccounts = [];
+let csvWizardFilenamePatternsByAccountRef = new Map();
 let csvWizardPreview = null;
 let csvWizardValidation = null;
 let csvWizardAccountRef = '';
@@ -287,7 +288,6 @@ function buildCsvTemplateSettings(templateName, filenamePattern, accountData) {
     const template = csvTemplateBeingEdited
         ? JSON.parse(JSON.stringify(csvTemplateBeingEdited))
         : {};
-    template.filename_pattern = filenamePattern;
     template.account = `${accountData.bank_id || ''}:${accountData.account_id}`;
     template.delimiter = document.getElementById('csv-editor-delimiter').value;
     template.encoding = document.getElementById('csv-editor-encoding').value;
@@ -771,7 +771,14 @@ async function loadCsvWizardOptions() {
     const templateData = await templatesResponse.json();
     csvWizardTemplates = templateData.templates || {};
     const sureAccountsById = new Map();
-    (await accountsResponse.json()).forEach(account => {
+    const configuredAccounts = await accountsResponse.json();
+    csvWizardFilenamePatternsByAccountRef = new Map(
+        configuredAccounts.map(account => [
+            account.account_ref,
+            account.csv_import?.filename_pattern || ''
+        ])
+    );
+    configuredAccounts.forEach(account => {
         const sureAccountId = String(account.sure_account_id);
         if (sureAccountsById.has(sureAccountId)) return;
         const sureAccount = (allSureAccounts || []).find(
@@ -1230,7 +1237,7 @@ function loadCsvTemplate(name) {
 
     document.getElementById('csv-template-name').value = name;
     document.getElementById('csv-filename-pattern').value =
-        template.filename_pattern || '';
+        csvWizardFilenamePatternsByAccountRef.get(template.account) || '';
     document.getElementById('csv-delimiter').value = template.delimiter || ',';
     document.getElementById('csv-encoding').value = template.encoding || 'utf-8-sig';
     document.getElementById('csv-skip-rows').value = String(template.skip_rows || 0);
@@ -1333,7 +1340,9 @@ async function submitCsvImport(event) {
                 'Unable to save CSV template.'
             ));
         }
-        csvWizardTemplates[name] = template;
+        const savedTemplate = {...template};
+        delete savedTemplate.filename_pattern;
+        csvWizardTemplates[name] = savedTemplate;
 
         const uploadParams = new URLSearchParams({
             filename: csvWizardFile.name,

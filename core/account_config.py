@@ -254,7 +254,11 @@ def save_account_with_csv_template(
     ):
         raise ValueError(f"Duplicate account mapping for '{new_account_ref}'")
 
-    filename_pattern = template.get("filename_pattern")
+    filename_pattern = (
+        account.csv_import.filename_pattern
+        if account.csv_import is not None
+        else None
+    )
     if not isinstance(filename_pattern, str) or not filename_pattern.strip():
         raise ValueError("CSV filename pattern is required")
     filename_pattern = filename_pattern.strip()
@@ -290,7 +294,7 @@ def save_account_with_csv_template(
         raise ValueError(f"CSV template '{template_name}' already exists")
     saved_template = dict(template)
     saved_template["account"] = new_account_ref
-    saved_template["filename_pattern"] = filename_pattern
+    saved_template.pop("filename_pattern", None)
     templates[template_name] = saved_template
 
     config["accounts"] = [item.model_dump() for item in accounts]
@@ -334,7 +338,7 @@ def save_csv_template_for_account(
 
     saved_template = dict(template)
     saved_template["account"] = selected_account_ref
-    saved_template["filename_pattern"] = filename_pattern
+    saved_template.pop("filename_pattern", None)
 
     for index, account in enumerate(accounts):
         if (

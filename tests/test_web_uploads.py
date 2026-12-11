@@ -399,6 +399,7 @@ class WebUploadTests(unittest.TestCase):
             )
             self.assertEqual(saved_templates["checking"], result["template"])
             self.assertEqual(result["template"]["account"], account.account_ref)
+            self.assertNotIn("filename_pattern", saved_templates["checking"])
 
     def test_account_save_persists_csv_template_and_account_together(self):
         with tempfile.TemporaryDirectory() as root:
@@ -415,7 +416,6 @@ class WebUploadTests(unittest.TestCase):
                 },
             }
             template = {
-                "filename_pattern": "checking-*.csv",
                 "delimiter": ",",
                 "encoding": "utf-8-sig",
                 "skip_rows": 0,
@@ -451,6 +451,10 @@ class WebUploadTests(unittest.TestCase):
                 "checking-*.csv",
             )
             self.assertEqual(saved_templates["checking"]["columns"]["date"], "Date")
+            self.assertNotIn(
+                "filename_pattern",
+                saved_templates["checking"],
+            )
             self.assertEqual(
                 saved_templates["checking"]["account"],
                 saved_account.account_ref,

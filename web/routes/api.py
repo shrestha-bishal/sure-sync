@@ -376,10 +376,6 @@ async def save_account_with_csv_import(payload: dict):
                 "Template name must use letters, numbers, hyphens, or underscores"
             )
         _validate_csv_template_definition(name, template)
-        if not isinstance(template.get("filename_pattern"), str):
-            raise ValueError("CSV filename pattern is required")
-        template = dict(template)
-        template["filename_pattern"] = account.csv_import.filename_pattern
         saved_template = save_account_with_csv_template(
             account,
             previous_account_ref,
