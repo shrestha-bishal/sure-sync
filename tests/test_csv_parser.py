@@ -61,6 +61,7 @@ class CsvParserTests(unittest.TestCase):
             "skip_rows": 1,
             "date_format": "%d/%m/%Y",
             "currency": "AUD",
+            "account": "example-bank:123456",
             "columns": {
                 "date": "Posted Date",
                 "description": "Description",
@@ -71,10 +72,6 @@ class CsvParserTests(unittest.TestCase):
                 "column": "Amount",
                 "positive_is": "income",
             },
-            "account_mappings": {
-                "00123456": "example-bank:123456",
-                "00654321": "example-bank:654321",
-            },
         }
 
     def test_csv_rows_are_normalized_for_the_existing_processor(self):
@@ -84,8 +81,8 @@ class CsvParserTests(unittest.TestCase):
             csv_file.write(
                 "Bank statement for June\n"
                 "Posted Date,Description,Amount,Reference,Account Number\n"
-                "01/06/2026,Coffee,-12.50,txn-1,00123456\n"
-                "02/06/2026,Salary,1500.00,txn-2,00654321\n"
+                "01/06/2026,Coffee,-12.50,txn-1,123456\n"
+                "02/06/2026,Salary,1500.00,txn-2,123456\n"
             )
 
         transactions = Parser().parse(path)
@@ -98,7 +95,7 @@ class CsvParserTests(unittest.TestCase):
         self.assertEqual(transactions[0]["type"], "debit")
         self.assertEqual(transactions[0]["currency"], "AUD")
         self.assertEqual(transactions[1]["type"], "credit")
-        self.assertEqual(transactions[1]["account_id"], "654321")
+        self.assertEqual(transactions[1]["account_id"], "123456")
 
         transaction = Transaction.from_ofx_data(
             sure_account_id="sure-123",
@@ -107,6 +104,59 @@ class CsvParserTests(unittest.TestCase):
         self.assertEqual(transaction.nature, "expense")
         self.assertEqual(transaction.date, "2026-06-01")
         self.assertEqual(transaction.name, "Coffee")
+
+    def test_csv_without_account_column_uses_template_account(self):
+        template = self._template()
+        template["columns"]["account"] = None
+        template["account"] = "example-bank:654321"
+        self._write_config({"checking": template})
+        path = os.path.join(self.temp_dir.name, "checking-june.csv")
+        with open(path, "w", encoding="utf-8", newline="") as csv_file:
+            csv_file.write(
+                "Bank statement for June\n"
+                "Posted Date,Description,Amount,Reference\n"
+                "01/06/2026,Coffee,-12.50,txn-1\n"
+            )
+
+        transactions = Parser().parse(path)
+
+        self.assertEqual(len(transactions), 1)
+        self.assertEqual(transactions[0]["bank_id"], "example-bank")
+        self.assertEqual(transactions[0]["account_id"], "654321")
+
+    def test_csv_upload_metadata_uses_template_account(self):
+        template = self._template()
+        template["columns"]["account"] = None
+        template["account"] = "example-bank:654321"
+        self._write_config({"checking": template})
+        path = os.path.join(self.temp_dir.name, "uploaded-checking.csv")
+        with open(path, "w", encoding="utf-8", newline="") as csv_file:
+            csv_file.write(
+                "Bank statement for June\n"
+                "Posted Date,Description,Amount,Reference\n"
+                "01/06/2026,Coffee,-12.50,txn-1\n"
+            )
+        with open(csv_metadata_path(path), "w", encoding="utf-8") as metadata_file:
+            json.dump({
+                "csv_template": "checking",
+            }, metadata_file)
+
+        transactions = Parser().parse(path)
+
+        self.assertEqual(transactions[0]["account_id"], "654321")
+
+    def test_csv_rejects_account_identifier_that_does_not_match_template(self):
+        self._write_config({"checking": self._template()})
+        path = os.path.join(self.temp_dir.name, "checking-june.csv")
+        with open(path, "w", encoding="utf-8", newline="") as csv_file:
+            csv_file.write(
+                "Bank statement for June\n"
+                "Posted Date,Description,Amount,Reference,Account Number\n"
+                "01/06/2026,Coffee,-12.50,txn-1,654321\n"
+            )
+
+        with self.assertRaisesRegex(ValueError, "does not match the configured account"):
+            Parser().parse(path)
 
     def test_csv_parser_supports_separate_debit_and_credit_columns(self):
         template = self._template()
@@ -120,8 +170,8 @@ class CsvParserTests(unittest.TestCase):
             csv_file.write(
                 "Bank statement for June\n"
                 "Posted Date,Description,Withdrawal,Deposit,Reference,Account Number\n"
-                "01/06/2026,Coffee,12.50,,txn-1,00123456\n"
-                "02/06/2026,Salary,,1500.00,txn-2,00654321\n"
+                "01/06/2026,Coffee,12.50,,txn-1,123456\n"
+                "02/06/2026,Salary,,1500.00,txn-2,123456\n"
             )
 
         transactions = Parser().parse(path)
@@ -146,7 +196,7 @@ class CsvParserTests(unittest.TestCase):
             csv_file.write(
                 "Bank statement for June\n"
                 "Posted Date;Description;Amount;Reference;Currency;Account Number\n"
-                '01/06/2026;"Coffee, shop";"1.234,56";txn-1;eur;00123456\n'
+                '01/06/2026;"Coffee, shop";"1.234,56";txn-1;eur;123456\n'
             )
 
         transactions = Parser().parse(path)
@@ -168,7 +218,7 @@ class CsvParserTests(unittest.TestCase):
             csv_file.write(
                 "Bank statement for June\n"
                 "Posted Date,Description,Withdrawal,Deposit,Reference,Account Number\n"
-                "01/06/2026,Invalid,12.50,5.00,txn-1,00123456\n"
+                "01/06/2026,Invalid,12.50,5.00,txn-1,123456\n"
             )
 
         with self.assertRaisesRegex(ValueError, "both debit and credit amounts"):
@@ -181,21 +231,21 @@ class CsvParserTests(unittest.TestCase):
             csv_file.write(
                 "Bank statement for June\n"
                 "Posted Date,Description,Amount,Reference,Account Number\n"
-                "not-a-date,Coffee,-12.50,txn-1,00123456\n"
+                "not-a-date,Coffee,-12.50,txn-1,123456\n"
             )
 
         with self.assertRaisesRegex(ValueError, "invalid date"):
             Parser().parse(path)
 
-    def test_worker_processes_rows_for_multiple_accounts_and_cleans_metadata(self):
+    def test_worker_processes_template_account_and_cleans_metadata(self):
         self._write_config({"checking": self._template()})
         path = os.path.join(self.temp_dir.name, "uploaded-checking.csv")
         with open(path, "w", encoding="utf-8", newline="") as csv_file:
             csv_file.write(
                 "Bank statement for June\n"
                 "Posted Date,Description,Amount,Reference,Account Number\n"
-                "01/06/2026,Coffee,-12.50,txn-1,00123456\n"
-                "02/06/2026,Salary,1500.00,txn-2,00654321\n"
+                "01/06/2026,Coffee,-12.50,txn-1,123456\n"
+                "02/06/2026,Salary,1500.00,txn-2,123456\n"
             )
         metadata_path = csv_metadata_path(path)
         with open(metadata_path, "w", encoding="utf-8") as metadata_file:
@@ -235,7 +285,7 @@ class CsvParserTests(unittest.TestCase):
         created_account_ids = {
             call.args[1].account_id for call in create.call_args_list
         }
-        self.assertEqual(created_account_ids, {"sure-123", "sure-456"})
+        self.assertEqual(created_account_ids, {"sure-123"})
         self.assertTrue(os.path.isfile(archive_path))
         self.assertFalse(os.path.exists(metadata_path))
 

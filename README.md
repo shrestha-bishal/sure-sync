@@ -63,7 +63,7 @@ Replace `macos-arm64` with `macos-x86_64` if that matches your Mac, and replace 
 On POSIX systems, `config init` restricts `.env`, `config.yml`, and an existing `sure-sync.db` to mode `0600`; database initialization applies that mode to newly created databases too. The Docker entrypoint applies it to mounted `.env`, `config.yml`, and `sure-sync.db`. Windows access is controlled by ACLs; POSIX mode bits alone do not provide equivalent protection.
 
 Run `sure-sync worker process` to process pending files and exit, or `sure-sync worker watch` to keep watching. Start the optional dashboard separately with `sure-sync web`.
-CSV files can be uploaded through the dashboard's mapping workflow, which saves a reusable template and maps CSV account-column values to configured accounts. Templates can also define an optional `filename_pattern` for CSV files placed directly in `CONSUME_PATH`.
+CSV files can be uploaded through the dashboard's mapping workflow, which saves a template for one configured account. If an account identifier column is mapped, each value must match that account's configured `account_id`. For unattended imports from `CONSUME_PATH`, an optional `filename_pattern` selects the template and its account when the CSV has no account identifier column.
 Use `sure-sync worker process --dry-run` to parse pending OFX, QFX, or CSV files, validate account mappings, and check for duplicates without creating transactions, moving files, or changing local state. This performs read-only requests to Sure and prints a transaction preview; files remain in the consume folder. The preview includes names and amounts, so use it only in a trusted terminal.
 Add `--transactions` to either worker command to print an aligned per-file table of transaction date, amount, type, name, and result. In normal processing, transaction details are hidden by default; enabling this option includes sensitive names and amounts in console output.
 For an interactive account overview while watching, use `sure-sync worker watch --accounts`. Combine it with `--transactions` to keep the account panel visible while transaction tables and worker activity update below it. When output is redirected or non-interactive, the account overview is printed once as a regular table.
@@ -157,7 +157,7 @@ mv .env.example .env
 Edit `.env` to set your Sure API credentials and folder paths. The main `.env` variables are:
 | Variable | Description | Example |
 |---|---|---|
-| `CONSUME_PATH` | Local folder to scan for OFX and QFX files | `./consume/` |
+| `CONSUME_PATH` | Local folder to scan for OFX, QFX, and CSV files | `./consume/` |
 | `DATA_PATH` | Host folder for persistent state and stats | `./data/` |
 | `CONFIG_PATH` | Host path to the shared account-mapping file | `./config.yml` |
 | `API_URL` | Sure API base URL | `http://host.docker.internal:3000/api/v1/` |
@@ -205,16 +205,17 @@ The v4 database schema is not compatible with v3. To roll back, stop the service
 ```bash
 docker compose up -d
 ```
-The service will automatically process any OFX or QFX files in the **consume/** folder.
+The service automatically processes OFX, QFX, and CSV files in the **consume/** folder. CSV files need a matching `csv_templates` entry in `config.yml`.
 
 ### Service behavior
-- The worker service watches `CONSUME_PATH` for OFX and QFX files.
+- The worker service watches `CONSUME_PATH` for OFX, QFX, and CSV files.
+- Each CSV template targets one configured account using its `account` reference. If `columns.account` is configured, its values must match that account's configured `account_id`; the importer rejects mismatches rather than routing rows to other accounts. For unattended imports without an account identifier column, use `filename_pattern` to select the matching template and account.
 - Processed files are moved to `processed/` and failures to `failed/`.
 - Account mappings are loaded from `config.yml`; the web dashboard can edit the shared file, but is not required for setup.
 
 ### Web Dashboard (optional)
 - Access the dashboard on the Docker host at `http://localhost:9000`.
-- Drag and drop OFX or QFX files anywhere on the dashboard to add them to the consume folder; uploads are limited to 25 MB, and unsupported formats or upload errors are shown in the dashboard.
+- Drag and drop OFX, QFX, or CSV files anywhere on the dashboard to add them to the consume folder; CSV uploads open a mapping wizard. If the CSV has no account identifier, choose the configured Sure account that should receive all rows. Uploads are limited to 25 MB, and unsupported formats or upload errors are shown in the dashboard.
 - The default `WEB_BIND_ADDRESS=127.0.0.1` restricts access to the Docker host. To allow remote access, set `WEB_BIND_ADDRESS=0.0.0.0` or a specific host IP in `.env`. Exposing it on other interfaces may make it reachable to your network; use an appropriate firewall or trusted network.
 - Use **Accounts** to edit mappings in `config.yml` (optional)
 - Dashboard also shows processing statistics and current app state

@@ -167,7 +167,7 @@ class AccountConfigTests(unittest.TestCase):
             saved_config = yaml.safe_load(config_file)
         self.assertEqual(saved_config["csv_templates"], csv_templates)
 
-    def test_saving_csv_templates_preserves_account_mappings(self):
+    def test_saving_csv_templates_preserves_account_config(self):
         account = Account(
             sure_account_id="42",
             bank_name="Example Bank",

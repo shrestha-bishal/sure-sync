@@ -121,6 +121,7 @@ class WebUploadTests(unittest.TestCase):
                 "skip_rows": 0,
                 "date_format": "%Y-%m-%d",
                 "currency": "AUD",
+                "account": "example-bank:123456",
                 "columns": {
                     "date": "Date",
                     "description": "Description",
@@ -130,9 +131,6 @@ class WebUploadTests(unittest.TestCase):
                 "amount": {
                     "column": "Amount",
                     "positive_is": "income",
-                },
-                "account_mappings": {
-                    "123456": "example-bank:123456",
                 },
             }
             csv_body = (
@@ -183,6 +181,67 @@ class WebUploadTests(unittest.TestCase):
             self.assertEqual(parsed[0]["account_id"], "123456")
             self.assertEqual(parsed[0]["transaction_id"], None)
             self.assertTrue(os.path.exists(csv_paths[0]))
+
+    def test_csv_upload_without_account_column_uses_template_account(self):
+        with tempfile.TemporaryDirectory() as root:
+            config_path = os.path.join(root, "config.yml")
+            account = Account(
+                sure_account_id="sure-123",
+                bank_name="Example Bank",
+                account_id="123456",
+                account_name="Checking",
+                bank_id="example-bank",
+            )
+            template = {
+                "delimiter": ",",
+                "encoding": "utf-8-sig",
+                "skip_rows": 0,
+                "date_format": "%Y-%m-%d",
+                "currency": "AUD",
+                "account": "example-bank:123456",
+                "columns": {
+                    "date": "Date",
+                    "description": "Description",
+                    "account": None,
+                    "id": None,
+                },
+                "amount": {
+                    "column": "Amount",
+                    "positive_is": "income",
+                },
+            }
+            csv_body = (
+                b"Date,Description,Amount\n"
+                b"2026-06-01,Coffee,-12.50\n"
+            )
+            with patch.object(account_config, "CONFIG_PATH", config_path):
+                account_config.save_accounts([account])
+                saved_template = asyncio.run(
+                    web_api.save_csv_template({
+                        "name": "single-account",
+                        "template": template,
+                    })
+                )
+                self.assertEqual(saved_template["name"], "single-account")
+
+                with patch.object(web_api, "CONSUME_PATH", root):
+                    result = asyncio.run(
+                        web_api.upload_file(
+                            _request_with_body(csv_body),
+                            filename="statement.csv",
+                            csv_template="single-account",
+                        )
+                    )
+
+                csv_path = next(
+                    os.path.join(root, name)
+                    for name in os.listdir(root)
+                    if name.endswith(".csv")
+                )
+                parsed = CsvParser().parse(csv_path)
+
+            self.assertEqual(result["csv_template"], "single-account")
+            self.assertEqual(parsed[0]["account_id"], "123456")
 
     def test_upload_rejects_empty_and_over_limit_files(self):
         with tempfile.TemporaryDirectory() as consume_dir:
