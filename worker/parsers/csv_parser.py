@@ -61,6 +61,10 @@ class CsvParser:
             raise ValueError(
                 f"CSV template '{template_name}' requires a date_format"
             )
+        currency = self._get_currency(
+            template_name,
+            template.get("currency"),
+        )
 
         columns = template.get("columns")
         if not isinstance(columns, dict):
@@ -135,6 +139,7 @@ class CsvParser:
                         account,
                         column_headers,
                         amount_columns,
+                        currency,
                         date_format,
                         decimal_separator,
                         thousands_separator,
@@ -307,23 +312,23 @@ class CsvParser:
             )
         result["account"] = account_column.strip() if account_column else None
 
-        for field in ("currency",):
-            value = columns.get(field)
-            if value is not None and (
-                not isinstance(value, str) or not value.strip()
-            ):
-                raise ValueError(
-                    f"CSV template '{template_name}' columns.{field} "
-                    "must be a non-empty string or null"
-                )
-            result[field] = value.strip() if value else None
-
         result.update({
             key: value
             for key, value in amount_columns.items()
             if key.endswith("_column") or key == "column"
         })
         return result
+
+    @staticmethod
+    def _get_currency(template_name, currency):
+        if (
+            not isinstance(currency, str)
+            or not re.fullmatch(r"[A-Za-z]{3}", currency.strip())
+        ):
+            raise ValueError(
+                f"CSV template '{template_name}' requires a three-letter currency"
+            )
+        return currency.strip().upper()
 
     @staticmethod
     def _normalize_headers(headers, template_name):
@@ -416,6 +421,7 @@ class CsvParser:
         account,
         column_headers,
         amount_columns,
+        currency,
         date_format,
         decimal_separator,
         thousands_separator,
@@ -451,13 +457,6 @@ class CsvParser:
                     "account identifier that does not match the configured account "
                     f"in column '{column_headers['account']}'"
                 )
-        currency_header = column_headers["currency"]
-        currency = (
-            (row.get(currency_header) or "").strip()
-            if currency_header
-            else ""
-        )
-
         amount = self._parse_decimal(
             row.get(amount_columns["column"]),
             template_name,
@@ -478,5 +477,5 @@ class CsvParser:
             "amount": amount,
             "description": description,
             "payee": None,
-            "currency": str(currency).upper(),
+            "currency": currency,
         }

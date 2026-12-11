@@ -16,6 +16,7 @@ csv_templates:
   #   encoding: "utf-8-sig"
   #   skip_rows: 0
   #   date_format: "%d/%m/%Y"
+  #   currency: "USD"
   #   # Optional number formats: decimal_separator and thousands_separator.
   #   columns:
   #     date: "Posted Date"

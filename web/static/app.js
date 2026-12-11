@@ -1,6 +1,7 @@
 const pollingInterval = 3000
 let editingAccountRef = null;
 let editingAccountCsvTemplate = null;
+let editingSureAccountId = null;
 let csvTemplateBeingEdited = null;
 let csvTemplateSettingsLoad = Promise.resolve();
 let csvWizardFile = null;
@@ -12,6 +13,29 @@ let csvWizardValidation = null;
 let csvWizardAccountRef = '';
 let csvWizardStep = 1;
 let csvWizardResolve = null;
+
+function csvCurrencyOptions() {
+    const sureCurrencies = (allSureAccounts || [])
+        .map(account => String(account.currency || '').trim().toUpperCase());
+    return [...new Set(
+        sureCurrencies.filter(currency => /^[A-Z]{3}$/.test(currency))
+    )].sort();
+}
+
+function populateCsvCurrencySelect(selectId, selectedValue = '') {
+    const select = document.getElementById(selectId);
+    select.replaceChildren(new Option('Choose a currency', ''));
+    const options = csvCurrencyOptions();
+    options.forEach(currency => {
+        select.appendChild(new Option(currency, currency));
+    });
+
+    const selected = String(selectedValue || '').trim().toUpperCase();
+    if (selected && !options.includes(selected)) {
+        select.appendChild(new Option(`Saved value (${selected})`, selected));
+    }
+    select.value = selected;
+}
 
 async function updateStats() {
     try {
@@ -264,6 +288,10 @@ function buildCsvTemplateSettings(templateName, filenamePattern, accountData) {
     if (!filenamePattern) {
         throw new Error('Enter a filename pattern for CSV imports.');
     }
+    const currency = document.getElementById('csv-editor-currency').value;
+    if (!currency) {
+        throw new Error('Choose a currency for this CSV template.');
+    }
 
     const skipRows = Number(
         document.getElementById('csv-editor-skip-rows').value
@@ -296,6 +324,7 @@ function buildCsvTemplateSettings(templateName, filenamePattern, accountData) {
         document.getElementById('csv-editor-date-format').value;
     template.decimal_separator =
         document.getElementById('csv-editor-decimal-separator').value;
+    template.currency = currency;
 
     const thousandsSeparator = document
         .getElementById('csv-editor-thousands-separator')
@@ -313,12 +342,9 @@ function buildCsvTemplateSettings(templateName, filenamePattern, accountData) {
         account: document
             .getElementById('csv-editor-column-account')
             .value
-            .trim() || null,
-        currency: document
-            .getElementById('csv-editor-column-currency')
-            .value
             .trim() || null
     };
+    delete template.columns.currency;
     template.amount = {
         ...(template.amount || {}),
         column: amountColumn,
@@ -533,13 +559,6 @@ function initializeCsvImportWizard() {
             refreshCsvPreview();
         }
     );
-    document.getElementById('csv-column-currency').addEventListener(
-        'change',
-        event => event.target.classList.toggle(
-            'csv-placeholder',
-            !event.target.value
-        )
-    );
     document.getElementById('csv-template-account-options').addEventListener(
         'change',
         event => {
@@ -658,6 +677,9 @@ async function advanceCsvWizard() {
             if (!document.getElementById('csv-filename-pattern').value.trim()) {
                 throw new Error('Enter a unique filename pattern for this account.');
             }
+            if (!document.getElementById('csv-currency').value) {
+                throw new Error('Choose a currency for this CSV template.');
+            }
             const skipRows = Number(document.getElementById('csv-skip-rows').value);
             if (!Number.isInteger(skipRows) || skipRows < 0) {
                 throw new Error('Rows to skip must be a non-negative whole number.');
@@ -741,11 +763,7 @@ function renderCsvImportSummary() {
     addRow('Date', document.getElementById('csv-column-date').value);
     addRow('Description', document.getElementById('csv-column-description').value);
     addRow('Amount', amountSummary);
-    addRow(
-        'Currency',
-        document.getElementById('csv-column-currency').value
-            || 'Not provided'
-    );
+    addRow('Currency', document.getElementById('csv-currency').value);
     addRow(
         'Sure account',
         accountColumn
@@ -801,7 +819,8 @@ async function loadCsvWizardOptions() {
         sureAccountsById.set(sureAccountId, {
             ref: account.account_ref,
             label,
-            accountId: String(account.account_id)
+            accountId: String(account.account_id),
+            currency: sureAccount?.currency || ''
         });
     });
     csvWizardAccounts = Array.from(sureAccountsById.values());
@@ -858,7 +877,6 @@ function autoMatchCsvColumns(headers) {
             'account', 'account number', 'account id', 'account name',
             'account identifier', 'source account', 'bank account', 'iban'
         ],
-        currency: ['currency', 'currency code', 'ccy'],
         amount: [
             'amount', 'transaction amount', 'net amount', 'gross amount',
             'total', 'value'
@@ -933,11 +951,6 @@ function populateCsvColumnSelects(preferred = {}) {
     setCsvSelectValue(
         document.getElementById('csv-column-account'),
         selectValue('account'),
-        true
-    );
-    setCsvSelectValue(
-        document.getElementById('csv-column-currency'),
-        selectValue('currency'),
         true
     );
     setCsvSelectValue(
@@ -1083,11 +1096,11 @@ async function validateCsvWizardImport(
         date_format: document.getElementById('csv-date-format').value,
         decimal_separator:
             document.getElementById('csv-decimal-separator').value,
+        currency: document.getElementById('csv-currency').value,
         columns: {
             date: document.getElementById('csv-column-date').value,
             description: document.getElementById('csv-column-description').value,
-            account: accountColumn || null,
-            currency: document.getElementById('csv-column-currency').value || null
+            account: accountColumn || null
         },
         amount: {
             column: document.getElementById('csv-column-amount').value,
@@ -1170,7 +1183,6 @@ async function refreshCsvPreview() {
         date: document.getElementById('csv-column-date').value,
         description: document.getElementById('csv-column-description').value,
         account: document.getElementById('csv-column-account').value,
-        currency: document.getElementById('csv-column-currency').value,
         amount: document.getElementById('csv-column-amount').value
     } : {};
     const params = new URLSearchParams({
@@ -1219,6 +1231,7 @@ async function loadCsvTemplate(name) {
             csvWizardFile.name.replace(/\.csv$/i, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
         csvWizardAccountRef = '';
         document.getElementById('csv-filename-pattern').value = '';
+        populateCsvCurrencySelect('csv-currency');
         document.getElementById('csv-delimiter').value = '';
         document.getElementById('csv-encoding').value = 'utf-8-sig';
         document.getElementById('csv-skip-rows').value = '0';
@@ -1235,6 +1248,13 @@ async function loadCsvTemplate(name) {
     document.getElementById('csv-template-name').value = name;
     document.getElementById('csv-filename-pattern').value =
         csvWizardFilenamePatternsByAccountRef.get(template.account) || '';
+    const mappedAccount = csvWizardAccounts.find(
+        account => account.ref === template.account
+    );
+    populateCsvCurrencySelect(
+        'csv-currency',
+        template.currency || mappedAccount?.currency
+    );
     document.getElementById('csv-delimiter').value = template.delimiter || ',';
     document.getElementById('csv-encoding').value = template.encoding || 'utf-8-sig';
     document.getElementById('csv-skip-rows').value = String(template.skip_rows || 0);
@@ -1256,7 +1276,6 @@ async function loadCsvTemplate(name) {
         date: columns.date,
         description: columns.description,
         account: columns.account,
-        currency: columns.currency,
         amount: amount.column
     });
 
@@ -1319,8 +1338,7 @@ async function submitCsvImport(event) {
         const columns = {
             date: document.getElementById('csv-column-date').value,
             description: document.getElementById('csv-column-description').value,
-            account: accountColumn || null,
-            currency: document.getElementById('csv-column-currency').value || null
+            account: accountColumn || null
         };
         const amount = {
             column: document.getElementById('csv-column-amount').value,
@@ -1337,6 +1355,7 @@ async function submitCsvImport(event) {
             date_format: document.getElementById('csv-date-format').value.trim(),
             decimal_separator:
                 document.getElementById('csv-decimal-separator').value,
+            currency: document.getElementById('csv-currency').value,
             columns,
             amount,
             account: csvWizardAccountRef
@@ -1388,6 +1407,7 @@ async function submitCsvImport(event) {
 function openModal() {
     editingAccountRef = null;
     editingAccountCsvTemplate = null;
+    editingSureAccountId = null;
     document.getElementById("modal").style.display = "flex";
     document.getElementById("account-modal-title").innerText = "Add Account";
     document.getElementById("accountForm").reset();
@@ -1449,7 +1469,7 @@ function clearCsvTemplateEditorSettings() {
     document.getElementById('csv-editor-column-description').value = '';
     document.getElementById('csv-editor-column-amount').value = '';
     document.getElementById('csv-editor-column-account').value = '';
-    document.getElementById('csv-editor-column-currency').value = '';
+    populateCsvCurrencySelect('csv-editor-currency');
     document.getElementById('csv-template-editor-error').hidden = true;
 }
 
@@ -1481,6 +1501,13 @@ async function loadCsvTemplateEditorSettings() {
         const template = csvTemplateBeingEdited;
         const columns = template.columns || {};
         const amount = template.amount || {};
+        const linkedAccount = (allSureAccounts || []).find(
+            account => String(account.id) === String(editingSureAccountId)
+        );
+        populateCsvCurrencySelect(
+            'csv-editor-currency',
+            template.currency || linkedAccount?.currency
+        );
         setCsvEditorSelectValue('csv-editor-delimiter', template.delimiter || ',');
         setCsvEditorSelectValue('csv-editor-encoding', template.encoding || 'utf-8-sig');
         document.getElementById('csv-editor-skip-rows').value =
@@ -1511,8 +1538,6 @@ async function loadCsvTemplateEditorSettings() {
         );
         document.getElementById('csv-editor-column-account').value =
             columns.account || '';
-        document.getElementById('csv-editor-column-currency').value =
-            columns.currency || '';
     } catch (editorError) {
         error.textContent = editorError.message || 'Unable to open CSV template editor.';
         error.hidden = false;
@@ -1552,6 +1577,7 @@ async function editAccount(id) {
     const account = await response.json();
 
     editingAccountRef = id;
+    editingSureAccountId = account.sure_account_id;
     editingAccountCsvTemplate = account.csv_import?.template || null;
 
     const form = document.getElementById("accountForm");
