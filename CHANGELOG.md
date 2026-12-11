@@ -1,10 +1,16 @@
 # Changelog
 
+## 4.6.0 - 2026-12-11
+
+### Added
+
+- Added dashboard CSV imports with reusable, account-linked templates, configurable column mapping, optional account identifiers, and per-account filename patterns for unattended folder imports.
+- Added CSV validation for headers and rows, with detailed errors before import.
+
 ## 4.5.0 - 2026-12-11
 
 ### Added
 
-- Added reusable CSV import templates with dashboard column mapping and multi-account routing, including single-account imports when the CSV has no account identifier.
 - Added support for importing QFX files through the existing OFX processing pipeline.
 
 ## 4.4.0 - 2026-12-09
