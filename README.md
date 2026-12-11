@@ -1,5 +1,5 @@
 # sure-sync
-**Privacy-first local ingestion pipeline for syncing OFX and QFX transaction files into Sure Finance, available through Docker or a native CLI.**
+**Privacy-first, self-hosted transaction ingestion for importing OFX, QFX, and CSV statements into Sure Finance, with Docker and native CLI support.**
 
 `Sure Sync` is a local automation service that simplifies importing bank transactions into the `Sure` finance platform. It is ideal for users whose banks do not provide public APIs, **offering a secure, file-driven workflow for financial data while keeping all sensitive credentials, configuration, and data local**.
 
@@ -8,7 +8,7 @@ The current release includes a web dashboard for live status, processing statist
 <img width="800" height="449" alt="Recording2026-05-28152242-ezgif com-video-to-gif-converter" src="https://github.com/user-attachments/assets/57073eec-2250-4389-b0a3-c9840887f596" />
 
 ## Key Workflow:
-- Consume OFX and QFX files – Reads exported bank statements from a local consume folder for processing.
+- Consume OFX, QFX, and CSV files – Imports local bank statements for processing.
 - Account mapping – Maps bank accounts to Sure accounts in `config.yml`; the optional dashboard can edit the same file.
 - Deduplication – Checks for and skips transactions that have already been processed to prevent duplicates.
 - Transaction creation – Creates new transactions in ~~Maybe~~ Sure automatically.
@@ -26,7 +26,7 @@ The current release includes a web dashboard for live status, processing statist
 
 ## Components
 `Sure Sync` is designed with a modular architecture where the ingestion worker and web dashboard can run independently.
-- **worker** – Handles OFX and QFX ingestion, parsing, deduplication, and syncing to Sure.
+- **worker** – Handles OFX, QFX, and CSV ingestion, parsing, deduplication, and syncing to Sure.
 > View the latest Docker image: [ghcr.io/shrestha-bishal/sure-sync-worker:latest](https://ghcr.io/shrestha-bishal/sure-sync-worker:latest)
 
 - **web (optional)** – Provides monitoring, logs, and account mapping UI.
