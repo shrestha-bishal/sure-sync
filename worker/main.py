@@ -4,7 +4,7 @@ import time
 from datetime import datetime
 from requests.exceptions import RequestException
 from watchdog.observers.polling import PollingObserver as Observer
-from worker.handlers.ofx_handler import OFXHandler
+from worker.handlers.transaction_file_handler import TransactionFileHandler
 from core.helpers.logger import (
     log,
     log_table,
@@ -230,7 +230,7 @@ def _run_worker(watch, show_transactions, show_accounts, dry_run, dashboard):
         account_activity_callback=account_activity_callback,
         dry_run=dry_run,
     )
-    handler = OFXHandler(processor.process)
+    handler = TransactionFileHandler(processor.process)
 
     handler.process_existing_files(CONSUME_PATH)
     if not watch:

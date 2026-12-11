@@ -1,4 +1,5 @@
 from worker.parsers.ofx_parser import OfxParser
+from worker.parsers.csv_parser import CsvParser
 
 class Parser:
     def __init__(self):
@@ -6,6 +7,7 @@ class Parser:
         self.parsers = {
             "ofx": ofx_parser,
             "qfx": ofx_parser,
+            "csv": CsvParser(),
             #"yml": AccountMappingParser()
         }
 
