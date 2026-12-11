@@ -400,6 +400,62 @@ class WebUploadTests(unittest.TestCase):
             self.assertEqual(saved_templates["checking"], result["template"])
             self.assertEqual(result["template"]["account"], account.account_ref)
 
+    def test_account_save_persists_csv_template_and_account_together(self):
+        with tempfile.TemporaryDirectory() as root:
+            config_path = os.path.join(root, "config.yml")
+            account = {
+                "sure_account_id": "sure-123",
+                "bank_name": "Example Bank",
+                "account_id": "123456",
+                "account_name": "Checking",
+                "bank_id": "example-bank",
+                "csv_import": {
+                    "template": "checking",
+                    "filename_pattern": "checking-*.csv",
+                },
+            }
+            template = {
+                "filename_pattern": "checking-*.csv",
+                "delimiter": ",",
+                "encoding": "utf-8-sig",
+                "skip_rows": 0,
+                "date_format": "%Y-%m-%d",
+                "decimal_separator": ".",
+                "columns": {
+                    "date": "Date",
+                    "description": "Description",
+                    "account": None,
+                    "currency": None,
+                },
+                "amount": {
+                    "column": "Amount",
+                    "positive_is": "income",
+                },
+            }
+
+            with patch.object(account_config, "CONFIG_PATH", config_path):
+                result = asyncio.run(
+                    web_api.save_account_with_csv_import({
+                        "account": account,
+                        "previous_account_ref": None,
+                        "template": template,
+                    })
+                )
+                saved_account = account_config.load_accounts()[0]
+                saved_templates = account_config.load_csv_templates()
+
+            self.assertTrue(result["success"])
+            self.assertEqual(saved_account.csv_import.template, "checking")
+            self.assertEqual(
+                saved_account.csv_import.filename_pattern,
+                "checking-*.csv",
+            )
+            self.assertEqual(saved_templates["checking"]["columns"]["date"], "Date")
+            self.assertEqual(
+                saved_templates["checking"]["account"],
+                saved_account.account_ref,
+            )
+
     def test_csv_upload_without_account_column_uses_template_account(self):
         with tempfile.TemporaryDirectory() as root:
             config_path = os.path.join(root, "config.yml")

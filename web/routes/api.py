@@ -13,6 +13,7 @@ from core.models.account import Account
 from core.account_config import (
     account_ref as make_account_ref,
     load_csv_templates,
+    save_account_with_csv_template,
     save_csv_template_for_account,
 )
 from core.services.account_service import (
@@ -323,18 +324,7 @@ async def save_csv_template(payload: dict):
         raise HTTPException(status_code=400, detail="A template definition is required")
 
     try:
-        columns = template.get("columns")
-        if not isinstance(columns, dict):
-            raise ValueError(f"CSV template '{name}' requires a columns mapping")
-        amount = template.get("amount")
-        if not isinstance(amount, dict):
-            raise ValueError(f"CSV template '{name}' requires an amount mapping")
-        CsvParser._get_amount_columns(name, amount)
-        column_headers = CsvParser._get_column_headers(
-            name,
-            columns,
-            CsvParser._get_amount_columns(name, amount),
-        )
+        _validate_csv_template_definition(name, template)
         selected_account_ref = template.get("account")
         if not isinstance(selected_account_ref, str) or not selected_account_ref:
             raise ValueError(f"CSV template '{name}' requires a Sure account")
@@ -347,6 +337,60 @@ async def save_csv_template(payload: dict):
         raise HTTPException(status_code=400, detail=str(error)) from error
 
     return {"name": name, "template": saved_template, "success": True}
+
+
+def _validate_csv_template_definition(name: str, template: dict) -> None:
+    columns = template.get("columns")
+    if not isinstance(columns, dict):
+        raise ValueError(f"CSV template '{name}' requires a columns mapping")
+    amount = template.get("amount")
+    if not isinstance(amount, dict):
+        raise ValueError(f"CSV template '{name}' requires an amount mapping")
+    amount_columns = CsvParser._get_amount_columns(name, amount)
+    CsvParser._get_column_headers(name, columns, amount_columns)
+
+
+@router.post("/accounts/save-with-csv-template")
+async def save_account_with_csv_import(payload: dict):
+    account_data = payload.get("account")
+    template = payload.get("template")
+    previous_account_ref = payload.get("previous_account_ref")
+    if not isinstance(account_data, dict) or not isinstance(template, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="Account and CSV template settings are required",
+        )
+    if (
+        previous_account_ref is not None
+        and not isinstance(previous_account_ref, str)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid previous account reference")
+
+    try:
+        account = Account.model_validate(account_data)
+        if account.csv_import is None:
+            raise ValueError("CSV imports must be enabled for this account")
+        name = account.csv_import.template
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name):
+            raise ValueError(
+                "Template name must use letters, numbers, hyphens, or underscores"
+            )
+        _validate_csv_template_definition(name, template)
+        if not isinstance(template.get("filename_pattern"), str):
+            raise ValueError("CSV filename pattern is required")
+        template = dict(template)
+        template["filename_pattern"] = account.csv_import.filename_pattern
+        saved_template = save_account_with_csv_template(
+            account,
+            previous_account_ref,
+            name,
+            template,
+        )
+    except ValueError as error:
+        status_code = 409 if "Duplicate account mapping" in str(error) else 400
+        raise HTTPException(status_code=status_code, detail=str(error)) from error
+
+    return {"template": saved_template, "success": True}
 
 
 @router.post("/uploads")
