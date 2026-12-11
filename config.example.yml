@@ -5,22 +5,21 @@ accounts:
   #   account_name: "Checking"
   #   bank_id: "example-bank"
   #   notes: null
+  #   csv_import:
+  #     template: "example-bank-checking"
+  #     filename_pattern: "checking-*.csv" # Must be unique across accounts
 
 # Optional reusable CSV import templates.
 csv_templates:
   # example-bank-checking:
-  #   filename_pattern: "checking-*.csv" # Selects this template for worker folder imports
   #   delimiter: ","
   #   encoding: "utf-8-sig"
   #   skip_rows: 0
   #   date_format: "%d/%m/%Y"
-  #   currency: "AUD"
   #   # Optional number formats: decimal_separator and thousands_separator.
-  #   # For separate amounts, use debit_column and credit_column instead.
   #   columns:
   #     date: "Posted Date"
   #     description: "Description"
-  #     id: null
   #     account: "Account Number" # Optional; values must match the configured account_id
   #   amount:
   #     column: "Amount"

@@ -260,9 +260,9 @@
                 <ol class="csv-stepper" aria-label="CSV import steps">
                     <li data-csv-step="0"><span>1</span>Upload</li>
                     <li data-csv-step="1"><span>2</span>Configure</li>
-                    <li data-csv-step="2"><span>3</span>Clean</li>
-                    <li data-csv-step="3"><span>4</span>Map</li>
-                    <li data-csv-step="4"><span>5</span>Accounts</li>
+                    <li data-csv-step="2"><span>3</span>Map</li>
+                    <li data-csv-step="3"><span>4</span>Clean</li>
+                    <li data-csv-step="4"><span>5</span>Sure Account</li>
                     <li data-csv-step="5"><span>6</span>Confirm</li>
                 </ol>
 
@@ -283,8 +283,8 @@
                                 <input id="csv-template-name" required maxlength="64">
                             </label>
                             <label>
-                                Filename pattern for folder imports (optional)
-                                <input id="csv-filename-pattern" placeholder="checking-*.csv">
+                                Filename pattern for folder imports
+                                <input id="csv-filename-pattern" placeholder="checking-*.csv" required>
                             </label>
                             <label>
                                 Delimiter
@@ -310,11 +310,20 @@
                             </label>
                             <label>
                                 Date format
-                                <input id="csv-date-format" value="%d/%m/%Y" required>
-                            </label>
-                            <label>
-                                Default currency
-                                <input id="csv-default-currency" placeholder="AUD">
+                                <select id="csv-date-format" required>
+                                    <option value="%d/%m/%Y">DD/MM/YYYY (31/12/2026)</option>
+                                    <option value="%d-%m-%Y">DD-MM-YYYY (31-12-2026)</option>
+                                    <option value="%d.%m.%Y">DD.MM.YYYY (31.12.2026)</option>
+                                    <option value="%m/%d/%Y">MM/DD/YYYY (12/31/2026)</option>
+                                    <option value="%m-%d-%Y">MM-DD-YYYY (12-31-2026)</option>
+                                    <option value="%Y-%m-%d">YYYY-MM-DD (2026-12-31)</option>
+                                    <option value="%Y/%m/%d">YYYY/MM/DD (2026/12/31)</option>
+                                    <option value="%Y.%m.%d">YYYY.MM.DD (2026.12.31)</option>
+                                    <option value="%d/%m/%y">DD/MM/YY (31/12/26)</option>
+                                    <option value="%d-%m-%y">DD-MM-YY (31-12-26)</option>
+                                    <option value="%m/%d/%y">MM/DD/YY (12/31/26)</option>
+                                    <option value="%Y%m%d">YYYYMMDD (20261231)</option>
+                                </select>
                             </label>
                             <label>
                                 Decimal separator
@@ -335,36 +344,21 @@
                         </div>
                     </section>
 
-                    <section class="csv-step-panel" data-csv-step-panel="2" hidden>
+                    <section class="csv-step-panel" data-csv-step-panel="3" hidden>
                         <p class="csv-step-description">
-                            Review the rows and header detected in your file. Empty rows are ignored during import.
+                            Check the configured import before continuing. Rows with errors are highlighted; fix the CSV or go back to adjust its settings.
                         </p>
-                        <button class="btn btn-edit" id="csv-refresh-preview" type="button">
-                            Refresh preview
-                        </button>
+                        <div id="csv-validation-summary" class="csv-validation-summary" role="status"></div>
                         <div id="csv-preview" class="csv-preview" aria-live="polite"></div>
                     </section>
 
-                    <section class="csv-step-panel" data-csv-step-panel="3" hidden>
+                    <section class="csv-step-panel" data-csv-step-panel="2" hidden>
                         <p class="csv-step-description">
                             Map the CSV columns to the transaction fields they contain.
                         </p>
                         <div class="csv-template-grid">
                             <label>Date column <select id="csv-column-date" required></select></label>
                             <label>Name / description column <select id="csv-column-description" required></select></label>
-                            <label>Account identifier column (optional) <select id="csv-column-account"></select></label>
-                            <label>Currency column (optional) <select id="csv-column-currency"></select></label>
-                            <label>Transaction ID column (optional) <select id="csv-column-id"></select></label>
-                        </div>
-
-                        <label>
-                            Amount strategy
-                            <select id="csv-amount-mode">
-                                <option value="single">Signed amount column</option>
-                                <option value="debit-credit">Separate debit and credit columns</option>
-                            </select>
-                        </label>
-                        <div id="csv-single-amount-fields" class="csv-template-grid">
                             <label>Amount column <select id="csv-column-amount" required></select></label>
                             <label>
                                 Amount type
@@ -374,9 +368,9 @@
                                 </select>
                             </label>
                         </div>
-                        <div id="csv-split-amount-fields" class="csv-template-grid" hidden>
-                            <label>Debit column <select id="csv-column-debit"></select></label>
-                            <label>Credit column <select id="csv-column-credit"></select></label>
+                        <div class="csv-template-grid">
+                            <label>Account identifier column (optional) <select id="csv-column-account"></select></label>
+                            <label>Currency column (optional) <select id="csv-column-currency"></select></label>
                         </div>
 
                     </section>
@@ -386,8 +380,9 @@
                             Choose the single Sure account for this template. If an account identifier column is mapped, its values must match this account. For unattended imports without that column, the filename pattern selects the template.
                         </p>
                         <div id="csv-template-account-mapping">
-                            <h3>Sure accounts</h3>
+                            <h3>Sure Account</h3>
                             <div id="csv-template-account-options" class="csv-template-account-options"></div>
+                            <div id="csv-account-validation-summary" class="csv-validation-summary" role="status"></div>
                         </div>
                     </section>
 

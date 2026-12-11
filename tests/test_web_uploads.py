@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import tempfile
 import unittest
@@ -113,20 +114,22 @@ class WebUploadTests(unittest.TestCase):
                 account_id="123456",
                 account_name="Checking",
                 bank_id="example-bank",
+                csv_import={
+                    "template": "example-bank",
+                    "filename_pattern": "checking-*.csv",
+                },
             )
             template = {
+                "account": account.account_ref,
                 "filename_pattern": "checking-*.csv",
                 "delimiter": ",",
                 "encoding": "utf-8-sig",
                 "skip_rows": 0,
                 "date_format": "%Y-%m-%d",
-                "currency": "AUD",
-                "account": "example-bank:123456",
                 "columns": {
                     "date": "Date",
                     "description": "Description",
                     "account": "Account",
-                    "id": None,
                 },
                 "amount": {
                     "column": "Amount",
@@ -158,6 +161,7 @@ class WebUploadTests(unittest.TestCase):
                     )
                 )
                 self.assertEqual(preview["account_values"], ["123456"])
+                self.assertEqual(preview["sample_row_numbers"], [2])
 
                 with patch.object(web_api, "CONSUME_PATH", root):
                     result = asyncio.run(
@@ -179,10 +183,9 @@ class WebUploadTests(unittest.TestCase):
             with patch.object(account_config, "CONFIG_PATH", config_path):
                 parsed = CsvParser().parse(csv_paths[0])
             self.assertEqual(parsed[0]["account_id"], "123456")
-            self.assertEqual(parsed[0]["transaction_id"], None)
             self.assertTrue(os.path.exists(csv_paths[0]))
 
-    def test_csv_upload_without_account_column_uses_template_account(self):
+    def test_csv_validation_reports_row_errors_without_saving_template(self):
         with tempfile.TemporaryDirectory() as root:
             config_path = os.path.join(root, "config.yml")
             account = Account(
@@ -193,17 +196,236 @@ class WebUploadTests(unittest.TestCase):
                 bank_id="example-bank",
             )
             template = {
+                "filename_pattern": "checking-*.csv",
+                "delimiter": ",",
+                "encoding": "utf-8-sig",
+                "skip_rows": 0,
+                "date_format": "%Y-%m-%d",
+                "columns": {
+                    "date": "Date",
+                    "description": "Description",
+                    "account": None,
+                    "currency": None,
+                },
+                "amount": {
+                    "column": "Amount",
+                    "positive_is": "income",
+                },
+                "account": account.account_ref,
+            }
+            csv_body = (
+                b"Date,Description,Amount\n"
+                b"bad-date,Coffee,-12.50\n"
+                b"2026-06-02,Groceries,invalid\n"
+            )
+            with patch.object(account_config, "CONFIG_PATH", config_path):
+                account_config.save_accounts([account])
+                result = asyncio.run(
+                    web_api.validate_csv_import(
+                        _request_with_body(csv_body),
+                        filename="checking.csv",
+                        template_name="checking",
+                        selected_account_ref=account.account_ref,
+                        template=json.dumps(template),
+                    )
+                )
+
+                saved_account = account_config.load_accounts()[0]
+                saved_templates = account_config.load_csv_templates()
+
+            self.assertEqual(result["error_count"], 2)
+            self.assertEqual(result["errors"][0]["row"], 2)
+            self.assertEqual(result["errors"][0]["column"], "Date")
+            self.assertIn("invalid date", result["errors"][0]["message"])
+            self.assertEqual(
+                result["errors"][0]["values"],
+                ["bad-date", "Coffee", "-12.50"],
+            )
+            self.assertEqual(result["errors"][1]["row"], 3)
+            self.assertIn("invalid amount", result["errors"][1]["message"])
+            self.assertIsNone(saved_account.csv_import)
+            self.assertEqual(saved_templates, {})
+
+    def test_csv_validation_rejects_duplicate_filename_patterns(self):
+        with tempfile.TemporaryDirectory() as root:
+            config_path = os.path.join(root, "config.yml")
+            configured_account = Account(
+                sure_account_id="sure-123",
+                bank_name="Example Bank",
+                account_id="123456",
+                account_name="Checking",
+                bank_id="example-bank",
+                csv_import={
+                    "template": "checking",
+                    "filename_pattern": "checking-*.csv",
+                },
+            )
+            selected_account = Account(
+                sure_account_id="sure-456",
+                bank_name="Example Bank",
+                account_id="654321",
+                account_name="Savings",
+                bank_id="example-bank",
+            )
+            with patch.object(account_config, "CONFIG_PATH", config_path):
+                account_config.save_accounts([
+                    configured_account,
+                    selected_account,
+                ])
+                with self.assertRaises(HTTPException) as error:
+                    asyncio.run(
+                        web_api.validate_csv_import(
+                            _request_with_body(b""),
+                            filename="savings.csv",
+                            template_name="savings",
+                            selected_account_ref=selected_account.account_ref,
+                            template=json.dumps({
+                                "account": selected_account.account_ref,
+                                "filename_pattern": "CHECKING-*.CSV",
+                            }),
+                        )
+                    )
+
+            self.assertEqual(error.exception.status_code, 422)
+            self.assertIn("already assigned", error.exception.detail)
+
+    def test_account_identifier_is_checked_after_account_selection(self):
+        with tempfile.TemporaryDirectory() as root:
+            config_path = os.path.join(root, "config.yml")
+            account = Account(
+                sure_account_id="sure-123",
+                bank_name="Example Bank",
+                account_id="123456",
+                account_name="Checking",
+                bank_id="example-bank",
+            )
+            template = {
+                "account": "",
+                "filename_pattern": "checking-*.csv",
+                "delimiter": ",",
+                "encoding": "utf-8-sig",
+                "skip_rows": 0,
+                "date_format": "%Y-%m-%d",
+                "columns": {
+                    "date": "Date",
+                    "description": "Description",
+                    "account": "Account",
+                },
+                "amount": {
+                    "column": "Amount",
+                    "positive_is": "income",
+                },
+            }
+            csv_body = (
+                b"Date,Description,Amount,Account\n"
+                b"2026-06-01,Coffee,-12.50,999999\n"
+            )
+            with patch.object(account_config, "CONFIG_PATH", config_path):
+                account_config.save_accounts([account])
+                clean_result = asyncio.run(
+                    web_api.validate_csv_import(
+                        _request_with_body(csv_body),
+                        filename="checking.csv",
+                        template_name="checking",
+                        selected_account_ref="",
+                        template=json.dumps(template),
+                    )
+                )
+
+                template["account"] = account.account_ref
+                account_result = asyncio.run(
+                    web_api.validate_csv_import(
+                        _request_with_body(csv_body),
+                        filename="checking.csv",
+                        template_name="checking",
+                        selected_account_ref=account.account_ref,
+                        template=json.dumps(template),
+                    )
+                )
+
+            self.assertEqual(clean_result["error_count"], 0)
+            self.assertEqual(account_result["error_count"], 1)
+            self.assertEqual(account_result["errors"][0]["row"], 2)
+            self.assertEqual(account_result["errors"][0]["column"], "Account")
+            self.assertIn(
+                "does not match",
+                account_result["errors"][0]["message"],
+            )
+
+    def test_saving_template_updates_selected_account_mapping(self):
+        with tempfile.TemporaryDirectory() as root:
+            config_path = os.path.join(root, "config.yml")
+            account = Account(
+                sure_account_id="sure-123",
+                bank_name="Example Bank",
+                account_id="123456",
+                account_name="Checking",
+                bank_id="example-bank",
+            )
+            template = {
+                "account": account.account_ref,
+                "filename_pattern": "checking-*.csv",
+                "delimiter": ",",
+                "encoding": "utf-8-sig",
+                "skip_rows": 0,
+                "date_format": "%Y-%m-%d",
+                "columns": {
+                    "date": "Date",
+                    "description": "Description",
+                    "account": None,
+                },
+                "amount": {
+                    "column": "Amount",
+                    "positive_is": "income",
+                },
+            }
+            with patch.object(account_config, "CONFIG_PATH", config_path):
+                account_config.save_accounts([account])
+                result = asyncio.run(
+                    web_api.save_csv_template({
+                        "name": "checking",
+                        "template": template,
+                    })
+                )
+
+                saved_account = account_config.load_accounts()[0]
+                saved_templates = account_config.load_csv_templates()
+
+            self.assertEqual(saved_account.sure_account_id, "sure-123")
+            self.assertEqual(saved_account.csv_import.template, "checking")
+            self.assertEqual(
+                saved_account.csv_import.filename_pattern,
+                "checking-*.csv",
+            )
+            self.assertEqual(saved_templates["checking"], result["template"])
+            self.assertEqual(result["template"]["account"], account.account_ref)
+
+    def test_csv_upload_without_account_column_uses_template_account(self):
+        with tempfile.TemporaryDirectory() as root:
+            config_path = os.path.join(root, "config.yml")
+            account = Account(
+                sure_account_id="sure-123",
+                bank_name="Example Bank",
+                account_id="123456",
+                account_name="Checking",
+                bank_id="example-bank",
+                csv_import={
+                    "template": "single-account",
+                    "filename_pattern": "checking-*.csv",
+                },
+            )
+            template = {
+                "account": account.account_ref,
+                "filename_pattern": "checking-*.csv",
                 "delimiter": ",",
                 "encoding": "utf-8-sig",
                 "skip_rows": 0,
                 "date_format": "%Y-%m-%d",
                 "currency": "AUD",
-                "account": "example-bank:123456",
                 "columns": {
                     "date": "Date",
                     "description": "Description",
                     "account": None,
-                    "id": None,
                 },
                 "amount": {
                     "column": "Amount",
