@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sure-sync"
-version = "4.5.0"
-description = "Import OFX transactions into Sure"
+version = "4.6.0"
+description = "Import OFX, QFX, and CSV transactions into Sure Finance"
 readme = "README.md"
 requires-python = ">=3.10"
 dynamic = ["dependencies"]
