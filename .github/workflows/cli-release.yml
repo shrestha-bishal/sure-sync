@@ -108,8 +108,9 @@ jobs:
           fi
 
           if gh release view "${tag}" >/dev/null 2>&1; then
-            gh release edit "${tag}" \
-              "${release_args[@]}"
+            if ((${#release_args[@]})); then
+              gh release edit "${tag}" "${release_args[@]}"
+            fi
           else
             gh release create "${tag}" \
               --generate-notes \
