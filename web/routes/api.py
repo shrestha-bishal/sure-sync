@@ -230,11 +230,7 @@ async def save_csv_template(payload: dict):
             raise ValueError(
                 f"CSV template '{name}' requires a currency column or default"
             )
-        CsvParser._get_account_mappings(
-            name,
-            columns,
-            template.get("account_mappings"),
-        )
+        CsvParser._get_account(name, template.get("account"))
     except (AttributeError, TypeError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
@@ -309,7 +305,10 @@ async def upload_file(
         destination = os.path.join(CONSUME_PATH, stored_filename)
         if is_csv:
             try:
-                CsvParser().parse(temporary_path, csv_template)
+                CsvParser().parse(
+                    temporary_path,
+                    csv_template,
+                )
             except ValueError as error:
                 raise HTTPException(status_code=422, detail=str(error)) from error
 

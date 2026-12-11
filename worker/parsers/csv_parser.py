@@ -16,8 +16,15 @@ def csv_metadata_path(file_path):
 
 
 class CsvParser:
-    def parse(self, file_path, template_name=None):
-        template_name, template = self._find_template(file_path, template_name)
+    def parse(
+        self,
+        file_path,
+        template_name=None,
+    ):
+        template_name, template, metadata = self._find_template(
+            file_path,
+            template_name,
+        )
         delimiter = template.get("delimiter", ",")
         encoding = template.get("encoding", "utf-8-sig")
         skip_rows = template.get("skip_rows", 0)
@@ -74,11 +81,7 @@ class CsvParser:
             raise ValueError(
                 f"CSV template '{template_name}' requires a currency column or default"
             )
-        account_mappings = self._get_account_mappings(
-            template_name,
-            columns,
-            template.get("account_mappings"),
-        )
+        account = self._get_account(template_name, template.get("account"))
 
         decimal_separator = template.get("decimal_separator", ".")
         default_thousands_separator = (
@@ -124,7 +127,7 @@ class CsvParser:
                         row,
                         row_number,
                         template_name,
-                        account_mappings,
+                        account,
                         column_headers,
                         amount_columns,
                         date_format,
@@ -139,21 +142,24 @@ class CsvParser:
     @staticmethod
     def _find_template(file_path, selected_template=None):
         templates = load_csv_templates()
+        metadata_path = csv_metadata_path(file_path)
+        metadata = {}
+        if os.path.isfile(metadata_path):
+            try:
+                with open(metadata_path, "r", encoding="utf-8") as metadata_file:
+                    metadata = json.load(metadata_file)
+            except (OSError, json.JSONDecodeError) as error:
+                raise ValueError(
+                    f"Unable to read CSV import metadata for "
+                    f"'{os.path.basename(file_path)}'"
+                ) from error
+            if not isinstance(metadata, dict):
+                raise ValueError("CSV import metadata must be a JSON object")
+
         if selected_template is None:
-            metadata_path = csv_metadata_path(file_path)
-            if os.path.isfile(metadata_path):
-                try:
-                    with open(metadata_path, "r", encoding="utf-8") as metadata_file:
-                        metadata = json.load(metadata_file)
-                except (OSError, json.JSONDecodeError) as error:
-                    raise ValueError(
-                        f"Unable to read CSV import metadata for "
-                        f"'{os.path.basename(file_path)}'"
-                    ) from error
-                if not isinstance(metadata, dict):
-                    raise ValueError("CSV import metadata must be a JSON object")
+            if metadata:
                 selected_template = metadata.get("csv_template")
-                if not isinstance(selected_template, str):
+                if selected_template is not None and not isinstance(selected_template, str):
                     raise ValueError("CSV import metadata has no template name")
 
         if selected_template is not None:
@@ -162,7 +168,7 @@ class CsvParser:
                 raise ValueError(
                     f"CSV template '{selected_template}' is not configured"
                 )
-            return selected_template, template
+            return selected_template, template, metadata
 
         filename = os.path.basename(file_path).casefold()
         matches = []
@@ -188,44 +194,26 @@ class CsvParser:
             raise ValueError(
                 f"Filename matches multiple CSV templates: {names}"
             )
-        return matches[0]
+        name, template = matches[0]
+        return name, template, metadata
 
     @staticmethod
-    def _get_account_mappings(template_name, columns, mappings):
-        account_column = columns.get("account")
-        if not isinstance(account_column, str) or not account_column.strip():
+    def _get_account(template_name, source_account_ref):
+        if not isinstance(source_account_ref, str) or not source_account_ref.strip():
             raise ValueError(
-                f"CSV template '{template_name}' requires columns.account"
+                f"CSV template '{template_name}' requires account to reference "
+                "one configured account"
             )
-        if not isinstance(mappings, dict) or not mappings:
-            raise ValueError(
-                f"CSV template '{template_name}' requires account_mappings"
-            )
-
-        accounts_by_ref = {
-            account_ref(account.bank_id, account.account_id): account
-            for account in load_accounts()
-        }
-        account_mappings = {}
-        for csv_value, source_account_ref in mappings.items():
-            if not isinstance(csv_value, str) or not csv_value.strip():
-                raise ValueError(
-                    f"CSV template '{template_name}' account mapping values "
-                    "must be non-empty strings"
-                )
-            if not isinstance(source_account_ref, str):
-                raise ValueError(
-                    f"CSV template '{template_name}' account mappings must "
-                    "reference configured accounts"
-                )
-            account = accounts_by_ref.get(source_account_ref)
-            if account is None:
-                raise ValueError(
-                    f"CSV template '{template_name}' references an unknown "
-                    "configured account"
-                )
-            account_mappings[csv_value.strip()] = account
-        return account_mappings
+        for account in load_accounts():
+            if (
+                account_ref(account.bank_id, account.account_id)
+                == source_account_ref.strip()
+            ):
+                return account
+        raise ValueError(
+            f"CSV template '{template_name}' account does not "
+            "reference a configured account"
+        )
 
     @staticmethod
     def _get_amount_columns(template_name, amount_config):
@@ -281,7 +269,7 @@ class CsvParser:
 
     @staticmethod
     def _get_column_headers(template_name, columns, amount_columns):
-        required = ("date", "description", "account")
+        required = ("date", "description")
         result = {}
         for field in required:
             value = columns.get(field)
@@ -290,6 +278,16 @@ class CsvParser:
                     f"CSV template '{template_name}' requires columns.{field}"
                 )
             result[field] = value.strip()
+
+        account_column = columns.get("account")
+        if account_column is not None and (
+            not isinstance(account_column, str) or not account_column.strip()
+        ):
+            raise ValueError(
+                f"CSV template '{template_name}' columns.account must be a "
+                "non-empty string or null"
+            )
+        result["account"] = account_column.strip() if account_column else None
 
         for field in ("currency", "id"):
             value = columns.get(field)
@@ -397,7 +395,7 @@ class CsvParser:
         row,
         row_number,
         template_name,
-        account_mappings,
+        account,
         column_headers,
         amount_columns,
         date_format,
@@ -417,15 +415,20 @@ class CsvParser:
             ) from error
 
         description = (row.get(column_headers["description"]) or "").strip()
-        csv_account_value = (
-            row.get(column_headers["account"]) or ""
-        ).strip()
-        account = account_mappings.get(csv_account_value)
-        if account is None:
-            raise ValueError(
-                f"CSV template '{template_name}' row {row_number} has an "
-                "unmapped account value"
-            )
+        if column_headers["account"]:
+            csv_account_value = (
+                row.get(column_headers["account"]) or ""
+            ).strip()
+            if not csv_account_value:
+                raise ValueError(
+                    f"CSV template '{template_name}' row {row_number} has no "
+                    f"account identifier in column '{column_headers['account']}'"
+                )
+            if csv_account_value != account.account_id:
+                raise ValueError(
+                    f"CSV template '{template_name}' row {row_number} has an "
+                    "account identifier that does not match the configured account"
+                )
         transaction_id = (
             (row.get(column_headers["id"]) or "").strip()
             if column_headers["id"]
