@@ -101,47 +101,172 @@
 
     <!-- MODAL -->
     <div class="modal-overlay" id="modal">
-        <div class="modal">
-            <div class="modal-header">Add Account</div>
-            <form id="accountForm" onsubmit="event.preventDefault(); saveAccount();"> 
-                <input type="text" name="bank_name" placeholder="Bank name" required>
-                <input type="text" name="bank_id" placeholder="Bank Id">
-                <input type="text" name="account_name" placeholder="Account name" required>
-                <input type="text" name="account_id" placeholder="Account Id" required>
-                {% if sure_accounts %}
-                    <select name="sure_account_id" required>
-                        <option value="" disabled selected hidden>Mapped Sure Account</option>
-                        {% for account in sure_accounts %}
-                            <option value="{{ account.id }}">
-                                {{ account.name }} ({{ account.currency }}) [{{ account.classification | title }}/{{ account.account_type | title }}]
-                            </option>
-                        {% endfor %}
-                    </select>
-                {% else %}
-                    <input
-                        type="text"
-                        name="sure_account_id"
-                        placeholder="Sure account ID"
-                        required
-                    >
-                {% endif %}
-                <input
-                    type="text"
-                    name="csv_import_template"
-                    placeholder="CSV template (optional)"
-                >
-                <input
-                    type="text"
-                    name="csv_import_filename_pattern"
-                    placeholder="CSV filename pattern"
-                >
-                <textarea name="notes" placeholder="Notes"></textarea>
-            </form>
+        <div class="modal account-modal" id="account-modal-content">
+            <div class="account-modal-main">
+                <div class="modal-header" id="account-modal-title">Add Account</div>
+                <form id="accountForm" onsubmit="event.preventDefault(); saveAccount();">
+                    <input type="text" name="bank_name" placeholder="Bank name" required>
+                    <input type="text" name="bank_id" placeholder="Bank Id">
+                    <input type="text" name="account_name" placeholder="Account name" required>
+                    <input type="text" name="account_id" placeholder="Account Id" required>
+                    {% if sure_accounts %}
+                        <select name="sure_account_id" required>
+                            <option value="" disabled selected hidden>Mapped Sure Account</option>
+                            {% for account in sure_accounts %}
+                                <option value="{{ account.id }}">
+                                    {{ account.name }} ({{ account.currency }}) [{{ account.classification | title }}/{{ account.account_type | title }}]
+                                </option>
+                            {% endfor %}
+                        </select>
+                    {% else %}
+                        <input
+                            type="text"
+                            name="sure_account_id"
+                            placeholder="Sure account ID"
+                            required
+                        >
+                    {% endif %}
+                    <textarea name="notes" placeholder="Notes"></textarea>
+                    <label class="csv-import-opt-in">
+                        <input
+                            type="checkbox"
+                            name="csv_import_enabled"
+                            id="csv-import-enabled"
+                        >
+                        <span>Enable CSV imports for this account</span>
+                    </label>
+                </form>
 
-            <div class="actions" style="justify-content:flex-end;margin-top:10px;">
-                <button class="btn btn-edit" onclick="closeModal()">Cancel</button>
-                <button class="btn btn-add save-account-btn" onclick="saveAccount()">Save</button>
+                <div class="actions account-modal-actions">
+                    <button class="btn btn-edit" onclick="closeModal()">Cancel</button>
+                    <button class="btn btn-add save-account-btn" onclick="saveAccount()">Save</button>
+                </div>
             </div>
+
+            <section
+                class="csv-template-editor-panel"
+                id="csv-template-editor-panel"
+                aria-labelledby="csv-template-editor-title"
+                aria-hidden="true"
+                inert
+            >
+                <div class="csv-template-editor-heading">
+                    <div>
+                        <div class="modal-header" id="csv-template-editor-title">Edit CSV template</div>
+                    </div>
+                </div>
+                <div id="csv-template-editor-form">
+                    <div class="csv-template-editor-grid">
+                        <label>
+                            CSV template
+                            <input
+                                type="text"
+                                name="csv_import_template"
+                                id="csv-import-template"
+                                form="accountForm"
+                                placeholder="Template name"
+                            >
+                        </label>
+                        <label>
+                            Filename pattern
+                            <input
+                                type="text"
+                                name="csv_import_filename_pattern"
+                                id="csv-import-filename-pattern"
+                                form="accountForm"
+                                placeholder="checking-*.csv"
+                            >
+                        </label>
+                        <label>
+                            Delimiter
+                            <select id="csv-editor-delimiter">
+                                <option value=",">Comma (,)</option>
+                                <option value=";">Semicolon (;)</option>
+                                <option value="&#9;">Tab</option>
+                                <option value="|">Pipe (|)</option>
+                            </select>
+                        </label>
+                        <label>
+                            Encoding
+                            <select id="csv-editor-encoding">
+                                <option value="utf-8-sig">UTF-8</option>
+                                <option value="cp1252">Windows-1252</option>
+                                <option value="latin-1">Latin-1</option>
+                            </select>
+                        </label>
+                        <label>
+                            Rows to skip
+                            <input id="csv-editor-skip-rows" type="number" min="0" step="1">
+                        </label>
+                        <label>
+                            Date format
+                            <select id="csv-editor-date-format">
+                                <option value="%d/%m/%Y">DD/MM/YYYY (31/12/2026)</option>
+                                <option value="%d-%m-%Y">DD-MM-YYYY (31-12-2026)</option>
+                                <option value="%d.%m.%Y">DD.MM.YYYY (31.12.2026)</option>
+                                <option value="%m/%d/%Y">MM/DD/YYYY (12/31/2026)</option>
+                                <option value="%m-%d-%Y">MM-DD-YYYY (12-31-2026)</option>
+                                <option value="%Y-%m-%d">YYYY-MM-DD (2026-12-31)</option>
+                                <option value="%Y/%m/%d">YYYY/MM/DD (2026/12/31)</option>
+                                <option value="%Y.%m.%d">YYYY.MM.DD (2026.12.31)</option>
+                                <option value="%d/%m/%y">DD/MM/YY (31/12/26)</option>
+                                <option value="%d-%m-%y">DD-MM-YY (31-12-26)</option>
+                                <option value="%m/%d/%y">MM/DD/YY (12/31/26)</option>
+                                <option value="%Y%m%d">YYYYMMDD (20261231)</option>
+                            </select>
+                        </label>
+                        <label>
+                            Decimal separator
+                            <select id="csv-editor-decimal-separator">
+                                <option value=".">Period (.)</option>
+                                <option value=",">Comma (,)</option>
+                            </select>
+                        </label>
+                        <label>
+                            Thousands separator
+                            <select id="csv-editor-thousands-separator">
+                                <option value="auto">Automatic</option>
+                                <option value=",">Comma (,)</option>
+                                <option value=".">Period (.)</option>
+                                <option value="">None</option>
+                            </select>
+                        </label>
+                        <label>
+                            Date column
+                            <input id="csv-editor-column-date" required>
+                        </label>
+                        <label>
+                            Description column
+                            <input id="csv-editor-column-description" required>
+                        </label>
+                        <label>
+                            Amount column
+                            <input id="csv-editor-column-amount" required>
+                        </label>
+                        <label>
+                            Amount type
+                            <select id="csv-editor-positive-is">
+                                <option value="income">Incomes are positive</option>
+                                <option value="expense">Expenses are positive</option>
+                            </select>
+                        </label>
+                        <label>
+                            Account identifier column (optional)
+                            <input id="csv-editor-column-account">
+                        </label>
+                        <label>
+                            Currency column (optional)
+                            <input id="csv-editor-column-currency">
+                        </label>
+                    </div>
+                    <div
+                        class="csv-template-editor-error"
+                        id="csv-template-editor-error"
+                        role="alert"
+                        hidden
+                    ></div>
+                </div>
+            </section>
         </div>
     </div>
 

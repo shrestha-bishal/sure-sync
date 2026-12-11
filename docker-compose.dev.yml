@@ -36,9 +36,26 @@ services:
     ports:
       - "${WEB_BIND_ADDRESS:-127.0.0.1}:9000:8000"
     volumes:
+      - ./web:/app/web
+      - ./core:/app/core
+      - ./worker/parsers:/app/worker/parsers
       - ./.env:/app/.env
       - "${DATA_PATH}:/app/data"
       - "${CONFIG_PATH:-./config.yml}:/app/config.yml"
+    command:
+      - uvicorn
+      - web.app:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --reload
+      - --reload-dir
+      - /app/web
+      - --reload-dir
+      - /app/core
+      - --reload-dir
+      - /app/worker/parsers
     restart: unless-stopped
     depends_on:
       - worker

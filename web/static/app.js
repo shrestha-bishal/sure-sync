@@ -1,5 +1,8 @@
 const pollingInterval = 3000
 let editingAccountRef = null;
+let editingAccountCsvTemplate = null;
+let csvTemplateBeingEdited = null;
+let csvTemplateSettingsLoad = Promise.resolve();
 let csvWizardFile = null;
 let csvWizardTemplates = {};
 let csvWizardAccounts = [];
@@ -166,49 +169,162 @@ async function saveAccount() {
     const formData = new FormData(form);
 
     const data = Object.fromEntries(formData.entries());
+    const csvImportEnabled = form.elements.csv_import_enabled.checked;
     const csvTemplate = String(data.csv_import_template || '').trim();
     const csvFilenamePattern = String(data.csv_import_filename_pattern || '').trim();
+    delete data.csv_import_enabled;
     delete data.csv_import_template;
     delete data.csv_import_filename_pattern;
-    if (csvTemplate) {
+    if (csvImportEnabled) {
+        if (!csvTemplate) {
+            alert("Enter a CSV template name.");
+            return;
+        }
         if (!csvFilenamePattern) {
-            alert("CSV template and filename pattern must both be set.");
+            alert("Enter a filename pattern for CSV imports.");
             return;
         }
         data.csv_import = {
             template: csvTemplate,
             filename_pattern: csvFilenamePattern
         };
-    } else if (csvFilenamePattern) {
-        alert("A CSV template must be set before adding a filename pattern.");
-        return;
     } else {
         data.csv_import = null;
     }
 
     const isEditing = editingAccountRef !== null;
-
-    const response = await fetch(
-        isEditing
-            ? `/api/accounts/${encodeURIComponent(editingAccountRef)}`
-            : '/api/accounts',
-        {
-            method: isEditing ? 'PUT' : 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(data)
-        }
+    const saveButtons = document.querySelectorAll(
+        '#account-modal-content .save-account-btn'
     );
+    saveButtons.forEach(button => {
+        button.disabled = true;
+    });
 
-    if (response.ok) {
+    try {
+        let response;
+        if (csvImportEnabled) {
+            if (editingAccountCsvTemplate) {
+                await csvTemplateSettingsLoad;
+                if (!csvTemplateBeingEdited) {
+                    throw new Error(
+                        'Unable to load the existing CSV template settings.'
+                    );
+                }
+            }
+            const template = buildCsvTemplateSettings(
+                data.csv_import.template,
+                data.csv_import.filename_pattern,
+                data
+            );
+            response = await fetch('/api/accounts/save-with-csv-template', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    account: data,
+                    previous_account_ref: editingAccountRef,
+                    template
+                })
+            });
+        } else {
+            response = await fetch(
+                isEditing
+                    ? `/api/accounts/${encodeURIComponent(editingAccountRef)}`
+                    : '/api/accounts',
+                {
+                    method: isEditing ? 'PUT' : 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(data)
+                }
+            );
+        }
+
+        if (!response.ok) {
+            throw new Error(await responseErrorMessage(response, isEditing
+                ? "Failed to update account."
+                : "Failed to save account."));
+        }
         closeModal();
         location.reload();
-    } else {
-        alert(await responseErrorMessage(response, isEditing
-            ? "Failed to update account."
-            : "Failed to save account."));
+    } catch (error) {
+        alert(error.message || "Failed to save account.");
+    } finally {
+        saveButtons.forEach(button => {
+            button.disabled = false;
+        });
     }
+}
+
+function buildCsvTemplateSettings(templateName, filenamePattern, accountData) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(templateName)) {
+        throw new Error(
+            'Template name must use letters, numbers, hyphens, or underscores.'
+        );
+    }
+    if (!filenamePattern) {
+        throw new Error('Enter a filename pattern for CSV imports.');
+    }
+
+    const skipRows = Number(
+        document.getElementById('csv-editor-skip-rows').value
+    );
+    if (!Number.isInteger(skipRows) || skipRows < 0) {
+        throw new Error('Rows to skip must be a non-negative whole number.');
+    }
+
+    const dateColumn = document.getElementById('csv-editor-column-date').value.trim();
+    const descriptionColumn = document
+        .getElementById('csv-editor-column-description')
+        .value
+        .trim();
+    const amountColumn = document
+        .getElementById('csv-editor-column-amount')
+        .value
+        .trim();
+    if (!dateColumn || !descriptionColumn || !amountColumn) {
+        throw new Error('Enter the date, description, and amount columns.');
+    }
+
+    const template = csvTemplateBeingEdited
+        ? JSON.parse(JSON.stringify(csvTemplateBeingEdited))
+        : {};
+    template.filename_pattern = filenamePattern;
+    template.account = `${accountData.bank_id || ''}:${accountData.account_id}`;
+    template.delimiter = document.getElementById('csv-editor-delimiter').value;
+    template.encoding = document.getElementById('csv-editor-encoding').value;
+    template.skip_rows = skipRows;
+    template.date_format =
+        document.getElementById('csv-editor-date-format').value;
+    template.decimal_separator =
+        document.getElementById('csv-editor-decimal-separator').value;
+
+    const thousandsSeparator = document
+        .getElementById('csv-editor-thousands-separator')
+        .value;
+    if (thousandsSeparator === 'auto') {
+        delete template.thousands_separator;
+    } else {
+        template.thousands_separator = thousandsSeparator;
+    }
+
+    template.columns = {
+        ...(template.columns || {}),
+        date: dateColumn,
+        description: descriptionColumn,
+        account: document
+            .getElementById('csv-editor-column-account')
+            .value
+            .trim() || null,
+        currency: document
+            .getElementById('csv-editor-column-currency')
+            .value
+            .trim() || null
+    };
+    template.amount = {
+        ...(template.amount || {}),
+        column: amountColumn,
+        positive_is: document.getElementById('csv-editor-positive-is').value
+    };
+    return template;
 }
 
 async function responseErrorMessage(response, fallback) {
@@ -268,6 +384,11 @@ document.addEventListener('DOMContentLoaded', () => {
             editAccount(button.dataset.editAccount);
         });
     });
+
+    const csvImportEnabled = document.getElementById('csv-import-enabled');
+    if (csvImportEnabled) {
+        csvImportEnabled.addEventListener('change', updateCsvAccountFields);
+    }
 
     document.querySelectorAll('[data-delete-account]').forEach(button => {
         button.addEventListener('click', () => {
@@ -1239,14 +1360,136 @@ async function submitCsvImport(event) {
 
 function openModal() {
     editingAccountRef = null;
+    editingAccountCsvTemplate = null;
     document.getElementById("modal").style.display = "flex";
-    document.querySelector(".modal-header").innerText = "Add Account";
+    document.getElementById("account-modal-title").innerText = "Add Account";
     document.getElementById("accountForm").reset();
     populateSureAccounts();
+    updateCsvAccountFields();
 }
 
 function closeModal() {
     document.getElementById("modal").style.display = "none";
+}
+
+function updateCsvAccountFields() {
+    const enabled = document.getElementById('csv-import-enabled').checked;
+    const panel = document.getElementById('csv-template-editor-panel');
+    const accountModal = document.getElementById('account-modal-content');
+    panel.setAttribute('aria-hidden', String(!enabled));
+    panel.inert = !enabled;
+    accountModal.classList.toggle('csv-editor-open', enabled);
+
+    const templateName = document.getElementById('csv-import-template').value.trim();
+    const hasExistingTemplate = Boolean(
+        enabled
+        && editingAccountRef
+        && editingAccountCsvTemplate
+    );
+
+    if (hasExistingTemplate) {
+        csvTemplateSettingsLoad = loadCsvTemplateEditorSettings();
+    } else {
+        csvTemplateSettingsLoad = Promise.resolve();
+        clearCsvTemplateEditorSettings();
+    }
+}
+
+function setCsvEditorSelectValue(selectId, value) {
+    const select = document.getElementById(selectId);
+    select.querySelectorAll('[data-saved-option]').forEach(option => option.remove());
+    const selectedValue = String(value ?? '');
+    if (!Array.from(select.options).some(option => option.value === selectedValue)) {
+        const option = document.createElement('option');
+        option.value = selectedValue;
+        option.textContent = `Saved value (${selectedValue})`;
+        option.dataset.savedOption = 'true';
+        select.appendChild(option);
+    }
+    select.value = selectedValue;
+}
+
+function clearCsvTemplateEditorSettings() {
+    csvTemplateBeingEdited = null;
+    setCsvEditorSelectValue('csv-editor-delimiter', ',');
+    setCsvEditorSelectValue('csv-editor-encoding', 'utf-8-sig');
+    document.getElementById('csv-editor-skip-rows').value = '0';
+    setCsvEditorSelectValue('csv-editor-date-format', '%d/%m/%Y');
+    setCsvEditorSelectValue('csv-editor-decimal-separator', '.');
+    setCsvEditorSelectValue('csv-editor-thousands-separator', 'auto');
+    setCsvEditorSelectValue('csv-editor-positive-is', 'income');
+    document.getElementById('csv-editor-column-date').value = '';
+    document.getElementById('csv-editor-column-description').value = '';
+    document.getElementById('csv-editor-column-amount').value = '';
+    document.getElementById('csv-editor-column-account').value = '';
+    document.getElementById('csv-editor-column-currency').value = '';
+    document.getElementById('csv-template-editor-error').hidden = true;
+}
+
+async function loadCsvTemplateEditorSettings() {
+    const error = document.getElementById('csv-template-editor-error');
+    error.hidden = true;
+    error.textContent = '';
+    csvTemplateBeingEdited = null;
+
+    try {
+        const templateName = editingAccountCsvTemplate;
+        if (!editingAccountRef || !templateName) {
+            throw new Error('Save the account and its CSV mapping before editing the template.');
+        }
+
+        const response = await fetch('/api/csv-templates');
+        if (!response.ok) {
+            throw new Error(await responseErrorMessage(
+                response,
+                'Unable to load CSV templates.'
+            ));
+        }
+        const result = await response.json();
+        csvTemplateBeingEdited = result.templates?.[templateName];
+        if (!csvTemplateBeingEdited) {
+            throw new Error(`CSV template '${templateName}' was not found.`);
+        }
+
+        const template = csvTemplateBeingEdited;
+        const columns = template.columns || {};
+        const amount = template.amount || {};
+        setCsvEditorSelectValue('csv-editor-delimiter', template.delimiter || ',');
+        setCsvEditorSelectValue('csv-editor-encoding', template.encoding || 'utf-8-sig');
+        document.getElementById('csv-editor-skip-rows').value =
+            String(template.skip_rows || 0);
+        setCsvEditorSelectValue(
+            'csv-editor-date-format',
+            template.date_format || '%d/%m/%Y'
+        );
+        setCsvEditorSelectValue(
+            'csv-editor-decimal-separator',
+            template.decimal_separator || '.'
+        );
+        setCsvEditorSelectValue(
+            'csv-editor-thousands-separator',
+            template.thousands_separator === undefined
+                ? 'auto'
+                : template.thousands_separator
+        );
+        document.getElementById('csv-editor-column-date').value =
+            columns.date || '';
+        document.getElementById('csv-editor-column-description').value =
+            columns.description || '';
+        document.getElementById('csv-editor-column-amount').value =
+            amount.column || '';
+        setCsvEditorSelectValue(
+            'csv-editor-positive-is',
+            amount.positive_is || 'income'
+        );
+        document.getElementById('csv-editor-column-account').value =
+            columns.account || '';
+        document.getElementById('csv-editor-column-currency').value =
+            columns.currency || '';
+    } catch (editorError) {
+        error.textContent = editorError.message || 'Unable to open CSV template editor.';
+        error.hidden = false;
+    }
 }
 
 async function deleteAccount(id) {
@@ -1282,6 +1525,7 @@ async function editAccount(id) {
     const account = await response.json();
 
     editingAccountRef = id;
+    editingAccountCsvTemplate = account.csv_import?.template || null;
 
     const form = document.getElementById("accountForm");
     populateSureAccounts(account.sure_account_id);
@@ -1293,6 +1537,8 @@ async function editAccount(id) {
     form.csv_import_template.value = account.csv_import?.template || "";
     form.csv_import_filename_pattern.value =
         account.csv_import?.filename_pattern || "";
+    form.elements.csv_import_enabled.checked = Boolean(account.csv_import);
+    updateCsvAccountFields();
 
     document.querySelector(".modal-header").innerText = "Edit Account";
     document.getElementById("modal").style.display = "flex";

@@ -587,6 +587,143 @@ body {
     color: #111827; /* normal options */
 }
 
+.account-modal {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 0;
+    height: fit-content;
+    width: 520px;
+    max-width: calc(100vw - 32px);
+    max-height: calc(100dvh - 32px);
+    overflow: hidden;
+    transition: width 0.32s ease;
+}
+
+.account-modal.csv-editor-open {
+    width: min(1160px, calc(100vw - 32px));
+}
+
+.account-modal-main {
+    flex: 0 0 100%;
+    min-width: 0;
+    max-height: calc(100dvh - 88px);
+    overflow-y: auto;
+    transition: flex-basis 0.32s ease;
+}
+
+.account-modal.csv-editor-open .account-modal-main {
+    flex-basis: 48%;
+}
+
+.csv-import-opt-in {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0 16px;
+    color: #374151;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.csv-import-opt-in input {
+    width: auto;
+    margin: 0;
+    accent-color: #4f46e5;
+}
+
+.csv-template-editor-grid label {
+    display: grid;
+    gap: 6px;
+    color: #374151;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.csv-template-editor-panel {
+    flex: 0 0 0;
+    height: 0;
+    min-width: 0;
+    max-width: 0;
+    max-height: 0;
+    min-height: 0;
+    margin-left: 0;
+    padding-left: 0;
+    overflow: hidden;
+    border-left: 0 solid #e5e7eb;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateX(24px);
+    visibility: hidden;
+    transition:
+        flex-basis 0.32s ease,
+        max-width 0.32s ease,
+        margin-left 0.32s ease,
+        padding-left 0.32s ease,
+        border-width 0.32s ease,
+        opacity 0.2s ease,
+        transform 0.32s ease,
+        visibility 0s linear 0.32s;
+}
+
+.account-modal.csv-editor-open .csv-template-editor-panel {
+    position: absolute;
+    top: 28px;
+    right: 28px;
+    bottom: 82px;
+    left: calc(28px + 48% + 24px);
+    max-width: none;
+    max-height: none;
+    height: auto;
+    margin: 0;
+    padding-left: 24px;
+    border-left-width: 1px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateX(0);
+    visibility: visible;
+    transition-delay: 0s;
+}
+
+.account-modal.csv-editor-open .account-modal-actions {
+    position: absolute;
+    right: 28px;
+    bottom: 28px;
+    left: calc(28px + 48% + 24px);
+    justify-content: flex-end;
+    margin: 0;
+}
+
+.csv-template-editor-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.csv-template-editor-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 16px;
+}
+
+.csv-template-editor-grid input,
+.csv-template-editor-grid select {
+    width: 100%;
+    margin: 0;
+    box-sizing: border-box;
+}
+
+.csv-template-editor-error {
+    margin-top: 14px;
+    color: #b91c1c;
+    font-size: 13px;
+}
+
 .csv-import-overlay {
     z-index: 1101;
     padding: 16px;
@@ -1458,6 +1595,44 @@ body {
         width: 100%;
     }
 
+    .csv-template-editor-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .account-modal.csv-editor-open {
+        width: min(620px, calc(100vw - 24px));
+        height: fit-content;
+        max-height: calc(100dvh - 24px);
+        flex-direction: column;
+    }
+
+    .account-modal.csv-editor-open .account-modal-main {
+        flex: 0 0 auto;
+        width: 100%;
+        max-height: none;
+        overflow: visible;
+    }
+
+    .account-modal.csv-editor-open .csv-template-editor-panel {
+        position: static;
+        flex: 0 0 auto;
+        width: 100%;
+        max-width: none;
+        height: auto;
+        max-height: 52dvh;
+        min-height: 0;
+        margin: 20px 0 0;
+        padding: 20px 0 0;
+        border-top: 1px solid #e5e7eb;
+        border-left: 0;
+        overflow-y: auto;
+    }
+
+    .account-modal.csv-editor-open .account-modal-actions {
+        position: static;
+        margin-top: 18px;
+    }
+
     .account-row,
     .dashboard-account-row {
         align-items: stretch;
@@ -1519,6 +1694,12 @@ body {
         max-height: calc(100vh - 28px);
         overflow-y: auto;
         padding: 20px;
+    }
+
+    .modal.account-modal {
+        height: fit-content;
+        max-height: calc(100dvh - 24px);
+        overflow-y: auto;
     }
 }
 
@@ -1696,6 +1877,9 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .account-modal,
+    .account-modal-main,
+    .csv-template-editor-panel,
     .drop-overlay,
     .drop-overlay-card {
         transition: none;
