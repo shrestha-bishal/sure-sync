@@ -109,7 +109,6 @@ jobs:
 
           if gh release view "${tag}" >/dev/null 2>&1; then
             gh release edit "${tag}" \
-              --title "Sure Sync ${tag}" \
               "${release_args[@]}"
           else
             gh release create "${tag}" \
