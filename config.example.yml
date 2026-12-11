@@ -6,10 +6,9 @@ accounts:
   #   bank_id: "example-bank"
   #   notes: null
 
-# Optional CSV import templates. Each template routes to one configured account.
+# Optional reusable CSV import templates.
 csv_templates:
   # example-bank-checking:
-  #   account: "example-bank:123456" # account_ref from the accounts mapping above
   #   filename_pattern: "checking-*.csv" # Selects this template for worker folder imports
   #   delimiter: ","
   #   encoding: "utf-8-sig"
