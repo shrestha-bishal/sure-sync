@@ -1586,6 +1586,7 @@ async function editAccount(id) {
     form.bank_id.value = account.bank_id || "";
     form.account_name.value = account.account_name || "";
     form.account_id.value = account.account_id || "";
+    form.delivery_mode.value = account.delivery_mode || "push";
     form.notes.value = account.notes || "";
     form.csv_import_template.value = account.csv_import?.template || "";
     form.csv_import_filename_pattern.value =

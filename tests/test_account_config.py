@@ -172,6 +172,52 @@ class AccountConfigTests(unittest.TestCase):
         account_config.save_accounts([loaded[0].model_copy(update={"csv_import": None})])
         self.assertIsNone(account_config.load_accounts()[0].csv_import)
 
+    def test_delivery_mode_defaults_to_push_and_round_trips(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+        )
+
+        account_config.save_accounts([account])
+        self.assertEqual(account_config.load_accounts()[0].delivery_mode, "push")
+
+        simplefin_account = account.model_copy(
+            update={"delivery_mode": "simplefin"}
+        )
+        account_config.save_accounts([simplefin_account])
+        self.assertEqual(
+            account_config.load_accounts()[0].delivery_mode,
+            "simplefin",
+        )
+
+    def test_existing_yaml_without_delivery_mode_defaults_to_push(self):
+        with open(self.config_path, "w", encoding="utf-8") as config_file:
+            yaml.safe_dump(
+                {
+                    "accounts": [{
+                        "sure_account_id": "42",
+                        "bank_name": "Example Bank",
+                        "account_id": "123456789",
+                        "account_name": "Everyday",
+                    }]
+                },
+                config_file,
+            )
+
+        self.assertEqual(account_config.load_accounts()[0].delivery_mode, "push")
+
+    def test_invalid_delivery_mode_is_rejected(self):
+        with self.assertRaises(ValueError):
+            Account(
+                sure_account_id="42",
+                bank_name="Example Bank",
+                account_id="123456789",
+                account_name="Everyday",
+                delivery_mode="sync",
+            )
+
     def test_account_csv_import_filename_patterns_must_be_unique(self):
         accounts = [
             Account(
@@ -391,6 +437,7 @@ class AccountConfigTests(unittest.TestCase):
         self.assertIn("Sure API is not configured", dashboard.body.decode())
         self.assertIn('name="sure_account_id"', settings.body.decode())
         self.assertIn('type="text"', settings.body.decode())
+        self.assertIn('name="delivery_mode"', settings.body.decode())
 
     def test_dashboard_displays_sure_account_name(self):
         from unittest.mock import Mock

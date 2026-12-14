@@ -24,7 +24,7 @@ def build_parser():
         prog="sure-sync",
         description=(
             "Import OFX, QFX, and CSV transactions into Sure, "
-            "or run the SimpleFIN prototype server."
+            "or run the SimpleFIN API server."
         ),
     )
     parser.add_argument(
@@ -126,7 +126,7 @@ def build_parser():
 
     simplefin_parser = commands.add_parser(
         "simplefin",
-        help="serve the optional SimpleFIN API prototype",
+        help="serve the optional SimpleFIN API",
     )
     simplefin_commands = simplefin_parser.add_subparsers(
         dest="simplefin_command",
@@ -134,7 +134,7 @@ def build_parser():
     )
     simplefin_serve_parser = simplefin_commands.add_parser(
         "serve",
-        help="run the standalone SimpleFIN server",
+        help="run the SimpleFIN API server",
     )
     simplefin_serve_parser.add_argument(
         "--host",

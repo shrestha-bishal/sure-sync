@@ -74,6 +74,19 @@ class OFXProcessor:
                     log(f"Account {masked_key} not mapped. Skipping.")
                     raise ValueError(f"Account {masked_key} is not mapped")
 
+                account_name = mapping.account_name
+                bank_name = mapping.bank_name
+                if mapping.delivery_mode == "simplefin":
+                    masked_key = mask_account_ref(bank_id, account_id)
+                    log(
+                        f"Account {masked_key} uses SimpleFIN delivery; "
+                        "file processing is unavailable until transaction "
+                        "persistence is implemented"
+                    )
+                    raise ValueError(
+                        "File processing is unavailable for SimpleFIN "
+                        "accounts until transaction persistence is implemented"
+                    )
 
                 mapped_transactions.append({
                     "data": data,

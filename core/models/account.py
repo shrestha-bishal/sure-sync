@@ -1,3 +1,5 @@
+from typing import Literal
+
 from sqlmodel import Field, SQLModel
 
 
@@ -19,6 +21,7 @@ class Account(SQLModel):
     account_name: str
     bank_id: str | None = None
     notes: str | None = None
+    delivery_mode: Literal["push", "simplefin"] = "push"
     csv_import: CsvImport | None = None
 
     @property

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from core.models.account import Account
 from sure_sync.simplefin_server import (
     create_simplefin_app,
     create_setup_token,
@@ -71,9 +72,23 @@ class SimpleFINServerTests(unittest.TestCase):
         self.addCleanup(self.temporary_directory.cleanup)
         self.data_directory = Path(self.temporary_directory.name)
         self.public_base_url = "http://host.docker.internal:9001"
+        self.account_mappings = [
+            Account(
+                sure_account_id=f"sure-{index}",
+                bank_name="Example Bank",
+                account_id=f"source-{index}",
+                account_name=name,
+                delivery_mode="simplefin",
+            )
+            for index, name in enumerate(
+                ("Checking", "Savings", "Travel"),
+                start=1,
+            )
+        ]
         self.app = create_simplefin_app(
             self.data_directory,
             self.public_base_url,
+            account_loader=lambda: self.account_mappings,
         )
 
     def _claim_access_url(self):
@@ -151,6 +166,7 @@ class SimpleFINServerTests(unittest.TestCase):
         claim_app = create_simplefin_app(
             self.data_directory,
             self.public_base_url,
+            account_loader=lambda: self.account_mappings,
         )
         _, _, access_response = _asgi_request(claim_app, "POST", claim_url)
         access_url = urlsplit(access_response.decode("utf-8"))
@@ -177,6 +193,7 @@ class SimpleFINServerTests(unittest.TestCase):
         restarted_app = create_simplefin_app(
             self.data_directory,
             self.public_base_url,
+            account_loader=lambda: self.account_mappings,
         )
         status, _, response = _asgi_request(
             restarted_app,
@@ -191,20 +208,21 @@ class SimpleFINServerTests(unittest.TestCase):
         self.assertEqual(account_set["errors"], [])
         self.assertEqual(len(account_set["connections"]), 1)
         self.assertEqual(
-            [account["id"] for account in account_set["accounts"]],
-            [
-                "sure-sync-prototype-account",
-                "sure-sync-prototype-savings",
-                "sure-sync-prototype-travel",
-            ],
+            [account["name"] for account in account_set["accounts"]],
+            ["Checking", "Savings", "Travel"],
         )
+        account_ids = [account["id"] for account in account_set["accounts"]]
+        self.assertEqual(len(set(account_ids)), 3)
+        self.assertTrue(all(account_id.startswith("sure-sync-") for account_id in account_ids))
         self.assertEqual(
             [account["currency"] for account in account_set["accounts"]],
             ["AUD", "AUD", "AUD"],
         )
-        self.assertEqual(
-            [account["balance"] for account in account_set["accounts"]],
-            ["1064.70", "5390.01", "1725.00"],
+        self.assertTrue(
+            all(
+                account["balance"] in {"1064.70", "5390.01", "1725.00"}
+                for account in account_set["accounts"]
+            )
         )
         self.assertTrue(
             all("balance-date" in account for account in account_set["accounts"])
@@ -217,12 +235,11 @@ class SimpleFINServerTests(unittest.TestCase):
             },
         )
         self.assertEqual(
-            [transaction["id"] for transaction in account_set["accounts"][0]["transactions"]],
             [
-                "sure-sync-prototype-txn-001",
-                "sure-sync-prototype-txn-002",
-                "sure-sync-prototype-txn-003",
+                transaction["id"].rsplit("-", 1)[-1]
+                for transaction in account_set["accounts"][0]["transactions"]
             ],
+            ["001", "002", "003"],
         )
         self.assertTrue(
             all(
@@ -233,6 +250,31 @@ class SimpleFINServerTests(unittest.TestCase):
         self.assertLess(
             float(account_set["accounts"][0]["transactions"][0]["amount"]),
             0,
+        )
+
+    def test_accounts_only_returns_simplefin_mappings(self):
+        self.account_mappings[1] = self.account_mappings[1].model_copy(
+            update={"delivery_mode": "push"}
+        )
+        _, claim_url, _ = self._claim_access_url()
+        _, _, access_response = _asgi_request(self.app, "POST", claim_url)
+        access_url = urlsplit(access_response.decode("utf-8"))
+        credentials = base64.b64encode(
+            f"{access_url.username}:{access_url.password}".encode("utf-8")
+        ).decode("ascii")
+
+        status, _, response = _asgi_request(
+            self.app,
+            "GET",
+            "http://testserver/simplefin/accounts",
+            headers=[(b"authorization", f"Basic {credentials}".encode("ascii"))],
+        )
+
+        self.assertEqual(status, 200)
+        accounts = json.loads(response)["accounts"]
+        self.assertEqual(
+            [account["name"] for account in accounts],
+            ["Checking", "Travel"],
         )
 
     def test_accounts_filters_dates_and_accepts_balances_only_and_version(self):
@@ -259,16 +301,18 @@ class SimpleFINServerTests(unittest.TestCase):
         )
         self.assertEqual(filtered_status, 200)
         filtered_accounts = json.loads(filtered_response)["accounts"]
+        dec_8_noon = int(
+            datetime(2026, 12, 8, 12, tzinfo=timezone.utc).timestamp()
+        )
         self.assertEqual(
             [
-                [transaction["id"] for transaction in account["transactions"]]
+                [
+                    transaction["posted"]
+                    for transaction in account["transactions"]
+                ]
                 for account in filtered_accounts
             ],
-            [
-                ["sure-sync-prototype-txn-002"],
-                ["sure-sync-prototype-savings-txn-002"],
-                ["sure-sync-prototype-travel-txn-002"],
-            ],
+            [[dec_8_noon] for _ in self.account_mappings],
         )
 
         balances_status, _, balances_response = _asgi_request(
@@ -283,9 +327,11 @@ class SimpleFINServerTests(unittest.TestCase):
         self.assertTrue(
             all(account["transactions"] == [] for account in balances_accounts)
         )
-        self.assertEqual(
-            [account["balance"] for account in balances_accounts],
-            ["1064.70", "5390.01", "1725.00"],
+        self.assertTrue(
+            all(
+                account["balance"] in {"1064.70", "5390.01", "1725.00"}
+                for account in balances_accounts
+            )
         )
 
 
