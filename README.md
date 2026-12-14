@@ -226,6 +226,8 @@ For network exposure, set both `WEB_USERNAME` and `WEB_PASSWORD` to enable the s
 <img width="1920" height="959" alt="Sure-Sync-Web-05-28-2026_03_23_PM" src="https://github.com/user-attachments/assets/5bac5e64-591e-4a7f-92a1-5229a31a1219" />
 <img width="1920" height="959" alt="image" src="https://github.com/user-attachments/assets/456ae7ba-5b36-4a21-9089-661a7b879de5" />
 <img width="1920" height="959" alt="image" src="https://github.com/user-attachments/assets/277b877f-c54f-434b-8e33-3a92b81305ca" />
+<img width="1920" height="959" alt="image" src="https://github.com/user-attachments/assets/facf2b9a-246a-4e34-b321-859495068f8a" />
+<img width="1920" height="959" alt="image" src="https://github.com/user-attachments/assets/ffd6db08-b433-493c-88e3-0099cad37f5c" />
 <img width="1920" height="1080" alt="Sure-05-28-2026_03_29_PM" src="https://github.com/user-attachments/assets/8fa10b17-83c0-4700-a91f-898e82666b0b" />
 
 The worker reloads mappings before processing each OFX or QFX file, so account mapping edits apply without restarting the stack.
