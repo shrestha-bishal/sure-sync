@@ -244,9 +244,13 @@ def home(request: Request):
         )
         for account in sure_accounts
     }
-    filtered_accounts = accounts if sure_api_error else [
+    push_accounts = [
+        account for account in accounts
+        if account.delivery_mode == "push"
+    ]
+    filtered_accounts = push_accounts if sure_api_error else [
         account
-        for account in accounts
+        for account in push_accounts
         if account.sure_account_id in sure_account_ids
     ]
     recent_transactions = {}
@@ -256,7 +260,7 @@ def home(request: Request):
             "sure_account_id": a.sure_account_id,
             "name": a.account_name
         }
-        for a in accounts
+        for a in push_accounts
     ]
     for account in filtered_accounts:
         if sure_api_error:
@@ -319,10 +323,11 @@ def accounts(request: Request):
         for account in sure_accounts
     }
     for account in accounts:
-        sure_account_names.setdefault(
-            account.sure_account_id,
-            "Sure account unavailable",
-        )
+        if account.delivery_mode == "push":
+            sure_account_names.setdefault(
+                account.sure_account_id,
+                "Sure account unavailable",
+            )
     return templates.TemplateResponse(
         request=request,
         name="accounts.html",

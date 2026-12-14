@@ -54,13 +54,13 @@
 
                             <div class="account-meta">
 
-                                <span
-                                    class="meta-pill sure-account-name"
-                                    data-sure-account-id="{{ account.sure_account_id }}"
-                                >{{ sure_account_names.get(account.sure_account_id | string, 'Sure account unavailable') }}</span>
-                                </span>
-
-                                <span class="meta-separator">•</span>
+                                {% if account.delivery_mode == "push" %}
+                                    <span
+                                        class="meta-pill sure-account-name"
+                                        data-sure-account-id="{{ account.sure_account_id }}"
+                                    >{{ sure_account_names.get(account.sure_account_id | string, 'Sure account unavailable') }}</span>
+                                    <span class="meta-separator">•</span>
+                                {% endif %}
 
                                 <span>
                                     Acc •••• {{ account.account_id[-4:] if account.account_id else '----' }}
@@ -128,32 +128,40 @@
                             <input type="text" name="account_id" placeholder="Account ID" required>
                         </label>
                         <label class="account-details-full-row">
-                            Mapped Sure Account
-                            {% if sure_accounts %}
-                                <select name="sure_account_id" required>
-                                    <option value="" disabled selected hidden>Select a Sure account</option>
-                                    {% for account in sure_accounts %}
-                                        <option value="{{ account.id }}">
-                                            {{ account.name }} ({{ account.currency }}) [{{ account.classification | title }}/{{ account.account_type | title }}]
-                                        </option>
-                                    {% endfor %}
-                                </select>
-                            {% else %}
-                                <input
-                                    type="text"
-                                    name="sure_account_id"
-                                    placeholder="Sure account ID"
-                                    required
-                                >
-                            {% endif %}
-                        </label>
-                        <label class="account-details-full-row">
                             Delivery mode
-                            <select name="delivery_mode">
+                            <select
+                                name="delivery_mode"
+                                onchange="updateDeliveryModeFields()"
+                            >
                                 <option value="push">Push to Sure (immediate)</option>
                                 <option value="simplefin">Serve via SimpleFIN (Sure pulls periodically)</option>
                             </select>
                         </label>
+                        <div
+                            id="sure-account-field"
+                            class="account-details-full-row"
+                        >
+                            <label>
+                                Mapped Sure Account
+                                {% if sure_accounts %}
+                                    <select name="sure_account_id" required>
+                                        <option value="" disabled selected hidden>Select a Sure account</option>
+                                        {% for account in sure_accounts %}
+                                            <option value="{{ account.id }}">
+                                                {{ account.name }} ({{ account.currency }}) [{{ account.classification | title }}/{{ account.account_type | title }}]
+                                            </option>
+                                        {% endfor %}
+                                    </select>
+                                {% else %}
+                                    <input
+                                        type="text"
+                                        name="sure_account_id"
+                                        placeholder="Sure account ID"
+                                        required
+                                    >
+                                {% endif %}
+                            </label>
+                        </div>
                     </div>
                     <label class="account-notes-field">
                         Notes
@@ -332,6 +340,6 @@
 
 <script>
     const allSureAccounts = {{ sure_accounts | tojson }};
-    const mappedSureAccountIds = {{ accounts | map(attribute='sure_account_id') | list | tojson }};
+    const mappedSureAccountIds = {{ accounts | selectattr('delivery_mode', 'equalto', 'push') | map(attribute='sure_account_id') | list | tojson }};
 </script>
 {% endblock %}

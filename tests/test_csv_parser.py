@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 import yaml
 
 from core import account_config
+from core.models.account import Account
 from core.models.transaction import Transaction
 from worker.parsers.csv_parser import csv_metadata_path
 from worker.parsers.parser import Parser
@@ -337,7 +338,10 @@ class CsvParserTests(unittest.TestCase):
                 "01/06/2026,Coffee,-12.50,txn-1,123456\n"
             )
         mapping = account_config.load_accounts()[0].model_copy(
-            update={"delivery_mode": "simplefin"}
+            update={
+                "delivery_mode": "simplefin",
+                "sure_account_id": None,
+            }
         )
         archive_path = os.path.join(self.temp_dir.name, "failed.csv")
         api_client = Mock()
@@ -361,6 +365,28 @@ class CsvParserTests(unittest.TestCase):
         api_client.create_transaction.assert_not_called()
         api_client.get_transactions_by_date.assert_not_called()
         self.assertTrue(os.path.isfile(archive_path))
+
+    def test_simplefin_mapping_does_not_require_sure_account_id(self):
+        account = Account(
+            bank_name="Example Bank",
+            account_id="123456",
+            account_name="Checking",
+            delivery_mode="simplefin",
+        )
+
+        account_config.save_accounts([account])
+
+        saved = account_config.load_accounts()[0]
+        self.assertEqual(saved.delivery_mode, "simplefin")
+        self.assertIsNone(saved.sure_account_id)
+
+    def test_push_mapping_still_requires_sure_account_id(self):
+        with self.assertRaisesRegex(ValueError, "requires sure_account_id"):
+            Account(
+                bank_name="Example Bank",
+                account_id="123456",
+                account_name="Checking",
+            )
 
     def test_csv_parser_rejects_files_matching_multiple_templates(self):
         template = self._template()

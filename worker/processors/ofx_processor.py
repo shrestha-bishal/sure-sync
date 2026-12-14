@@ -268,6 +268,9 @@ class OFXProcessor:
         mappings = {}
         for mapping in get_accounts():
             ref = account_ref(mapping.bank_id, mapping.account_id)
+            if mapping.delivery_mode == "simplefin":
+                mappings[ref] = mapping
+                continue
             if mapping.sure_account_id in sure_account_ids:
                 mappings[ref] = mapping
             else:

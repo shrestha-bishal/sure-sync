@@ -74,7 +74,6 @@ class SimpleFINServerTests(unittest.TestCase):
         self.public_base_url = "http://host.docker.internal:9001"
         self.account_mappings = [
             Account(
-                sure_account_id=f"sure-{index}",
                 bank_name="Example Bank",
                 account_id=f"source-{index}",
                 account_name=name,
