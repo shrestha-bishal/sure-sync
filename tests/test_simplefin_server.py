@@ -190,9 +190,25 @@ class SimpleFINServerTests(unittest.TestCase):
         self.assertEqual(account_set["errlist"], [])
         self.assertEqual(account_set["errors"], [])
         self.assertEqual(len(account_set["connections"]), 1)
-        self.assertEqual(account_set["accounts"][0]["currency"], "AUD")
-        self.assertEqual(account_set["accounts"][0]["balance"], "1064.70")
-        self.assertIn("balance-date", account_set["accounts"][0])
+        self.assertEqual(
+            [account["id"] for account in account_set["accounts"]],
+            [
+                "sure-sync-prototype-account",
+                "sure-sync-prototype-savings",
+                "sure-sync-prototype-travel",
+            ],
+        )
+        self.assertEqual(
+            [account["currency"] for account in account_set["accounts"]],
+            ["AUD", "AUD", "AUD"],
+        )
+        self.assertEqual(
+            [account["balance"] for account in account_set["accounts"]],
+            ["1064.70", "5390.01", "1725.00"],
+        )
+        self.assertTrue(
+            all("balance-date" in account for account in account_set["accounts"])
+        )
         self.assertEqual(
             account_set["accounts"][0]["org"],
             {
@@ -207,6 +223,12 @@ class SimpleFINServerTests(unittest.TestCase):
                 "sure-sync-prototype-txn-002",
                 "sure-sync-prototype-txn-003",
             ],
+        )
+        self.assertTrue(
+            all(
+                len(account["transactions"]) == 3
+                for account in account_set["accounts"]
+            )
         )
         self.assertLess(
             float(account_set["accounts"][0]["transactions"][0]["amount"]),
@@ -236,12 +258,17 @@ class SimpleFINServerTests(unittest.TestCase):
             headers=headers,
         )
         self.assertEqual(filtered_status, 200)
-        filtered_transactions = json.loads(filtered_response)["accounts"][0][
-            "transactions"
-        ]
+        filtered_accounts = json.loads(filtered_response)["accounts"]
         self.assertEqual(
-            [transaction["id"] for transaction in filtered_transactions],
-            ["sure-sync-prototype-txn-002"],
+            [
+                [transaction["id"] for transaction in account["transactions"]]
+                for account in filtered_accounts
+            ],
+            [
+                ["sure-sync-prototype-txn-002"],
+                ["sure-sync-prototype-savings-txn-002"],
+                ["sure-sync-prototype-travel-txn-002"],
+            ],
         )
 
         balances_status, _, balances_response = _asgi_request(
@@ -251,9 +278,15 @@ class SimpleFINServerTests(unittest.TestCase):
             headers=headers,
         )
         self.assertEqual(balances_status, 200)
-        balances_account = json.loads(balances_response)["accounts"][0]
-        self.assertEqual(balances_account["transactions"], [])
-        self.assertEqual(balances_account["balance"], "1064.70")
+        balances_accounts = json.loads(balances_response)["accounts"]
+        self.assertEqual(len(balances_accounts), 3)
+        self.assertTrue(
+            all(account["transactions"] == [] for account in balances_accounts)
+        )
+        self.assertEqual(
+            [account["balance"] for account in balances_accounts],
+            ["1064.70", "5390.01", "1725.00"],
+        )
 
 
 if __name__ == "__main__":
