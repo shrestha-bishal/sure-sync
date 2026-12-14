@@ -1,0 +1,260 @@
+import asyncio
+import base64
+import json
+import os
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from sure_sync.simplefin_server import (
+    create_simplefin_app,
+    create_setup_token,
+)
+
+
+def _asgi_request(app, method, url, headers=()):
+    parsed_url = urlsplit(url)
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": parsed_url.scheme or "http",
+        "path": parsed_url.path,
+        "raw_path": parsed_url.path.encode("ascii"),
+        "query_string": parsed_url.query.encode("ascii"),
+        "headers": list(headers),
+        "server": ("testserver", 80),
+        "client": ("testclient", 123),
+        "root_path": "",
+    }
+    messages = []
+    request_received = False
+
+    async def receive():
+        nonlocal request_received
+        if request_received:
+            return {"type": "http.disconnect"}
+        request_received = True
+        return {
+            "type": "http.request",
+            "body": b"",
+            "more_body": False,
+        }
+
+    async def send(message):
+        messages.append(message)
+
+    asyncio.run(app(scope, receive, send))
+    response_start = next(
+        message
+        for message in messages
+        if message["type"] == "http.response.start"
+    )
+    response_body = b"".join(
+        message.get("body", b"")
+        for message in messages
+        if message["type"] == "http.response.body"
+    )
+    return (
+        response_start["status"],
+        dict(response_start["headers"]),
+        response_body,
+    )
+
+
+class SimpleFINServerTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary_directory.cleanup)
+        self.data_directory = Path(self.temporary_directory.name)
+        self.public_base_url = "http://host.docker.internal:9001"
+        self.app = create_simplefin_app(
+            self.data_directory,
+            self.public_base_url,
+        )
+
+    def _claim_access_url(self):
+        setup_token = create_setup_token(
+            self.data_directory,
+            self.public_base_url,
+        )
+        claim_url = base64.b64decode(setup_token).decode("utf-8")
+        parsed_claim_url = urlsplit(claim_url)
+        return setup_token, claim_url, parsed_claim_url
+
+    def test_info_advertises_simplefin_v2(self):
+        status, _, response = _asgi_request(
+            self.app,
+            "GET",
+            "http://testserver/simplefin/info",
+        )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(response), {"versions": ["2"]})
+
+    def test_claim_is_one_time_and_persists_only_hashed_secrets(self):
+        setup_token, claim_url, parsed_claim_url = self._claim_access_url()
+
+        status, _, response = _asgi_request(
+            self.app,
+            "POST",
+            claim_url,
+        )
+
+        self.assertEqual(status, 200)
+        access_url = response.decode("utf-8")
+        parsed_access_url = urlsplit(access_url)
+        self.assertEqual(
+            f"{parsed_access_url.scheme}://{parsed_access_url.netloc}/simplefin",
+            access_url,
+        )
+        self.assertEqual(
+            f"{parsed_access_url.hostname}:{parsed_access_url.port}",
+            "host.docker.internal:9001",
+        )
+        self.assertTrue(parsed_access_url.username)
+        self.assertTrue(parsed_access_url.password)
+
+        repeated_status, _, _ = _asgi_request(
+            self.app,
+            "POST",
+            claim_url,
+        )
+        self.assertEqual(repeated_status, 403)
+        unknown_status, _, _ = _asgi_request(
+            self.app,
+            "POST",
+            f"{self.public_base_url}/simplefin/claim/unknown-token",
+        )
+        self.assertEqual(unknown_status, 403)
+
+        state_path = self.data_directory / "simplefin-state.json"
+        state_contents = state_path.read_text(encoding="utf-8")
+        state = json.loads(state_contents)
+        self.assertNotIn(
+            parsed_claim_url.path.rsplit("/", 1)[-1],
+            state_contents,
+        )
+        self.assertNotIn(setup_token, state_contents)
+        self.assertNotIn(parsed_access_url.username, state_contents)
+        self.assertNotIn(parsed_access_url.password, state_contents)
+        self.assertEqual(state["claim_tokens"], [])
+        self.assertEqual(len(state["credentials"]), 1)
+        if os.name != "nt":
+            self.assertEqual(state_path.stat().st_mode & 0o777, 0o600)
+
+    def test_accounts_requires_basic_auth_and_returns_simplefin_v2_data(self):
+        _, claim_url, _ = self._claim_access_url()
+        claim_app = create_simplefin_app(
+            self.data_directory,
+            self.public_base_url,
+        )
+        _, _, access_response = _asgi_request(claim_app, "POST", claim_url)
+        access_url = urlsplit(access_response.decode("utf-8"))
+        accounts_url = f"http://testserver/simplefin/accounts"
+
+        unauthorized_status, _, _ = _asgi_request(
+            claim_app,
+            "GET",
+            accounts_url,
+        )
+        self.assertEqual(unauthorized_status, 403)
+
+        credentials = base64.b64encode(
+            f"{access_url.username}:{access_url.password}".encode("utf-8")
+        ).decode("ascii")
+        unauthorized_status, _, _ = _asgi_request(
+            claim_app,
+            "GET",
+            accounts_url,
+            headers=[(b"authorization", b"Basic ZmFrZTp3cm9uZw==")],
+        )
+        self.assertEqual(unauthorized_status, 403)
+
+        restarted_app = create_simplefin_app(
+            self.data_directory,
+            self.public_base_url,
+        )
+        status, _, response = _asgi_request(
+            restarted_app,
+            "GET",
+            accounts_url,
+            headers=[(b"authorization", f"Basic {credentials}".encode("ascii"))],
+        )
+
+        self.assertEqual(status, 200)
+        account_set = json.loads(response)
+        self.assertEqual(account_set["errlist"], [])
+        self.assertEqual(account_set["errors"], [])
+        self.assertEqual(len(account_set["connections"]), 1)
+        self.assertEqual(account_set["accounts"][0]["currency"], "AUD")
+        self.assertEqual(account_set["accounts"][0]["balance"], "1064.70")
+        self.assertIn("balance-date", account_set["accounts"][0])
+        self.assertEqual(
+            account_set["accounts"][0]["org"],
+            {
+                "domain": "sure-sync.local",
+                "sfin-url": f"{self.public_base_url}/simplefin",
+            },
+        )
+        self.assertEqual(
+            [transaction["id"] for transaction in account_set["accounts"][0]["transactions"]],
+            [
+                "sure-sync-prototype-txn-001",
+                "sure-sync-prototype-txn-002",
+                "sure-sync-prototype-txn-003",
+            ],
+        )
+        self.assertLess(
+            float(account_set["accounts"][0]["transactions"][0]["amount"]),
+            0,
+        )
+
+    def test_accounts_filters_dates_and_accepts_balances_only_and_version(self):
+        _, claim_url, _ = self._claim_access_url()
+        _, _, access_response = _asgi_request(self.app, "POST", claim_url)
+        access_url = urlsplit(access_response.decode("utf-8"))
+        credentials = base64.b64encode(
+            f"{access_url.username}:{access_url.password}".encode("utf-8")
+        ).decode("ascii")
+        headers = [(b"authorization", f"Basic {credentials}".encode("ascii"))]
+
+        start = int(
+            datetime(2026, 12, 8, tzinfo=timezone.utc).timestamp()
+        )
+        end = int(
+            datetime(2026, 12, 12, tzinfo=timezone.utc).timestamp()
+        )
+        filtered_status, _, filtered_response = _asgi_request(
+            self.app,
+            "GET",
+            "http://testserver/simplefin/accounts?"
+            f"start-date={start}&end-date={end}&version=2",
+            headers=headers,
+        )
+        self.assertEqual(filtered_status, 200)
+        filtered_transactions = json.loads(filtered_response)["accounts"][0][
+            "transactions"
+        ]
+        self.assertEqual(
+            [transaction["id"] for transaction in filtered_transactions],
+            ["sure-sync-prototype-txn-002"],
+        )
+
+        balances_status, _, balances_response = _asgi_request(
+            self.app,
+            "GET",
+            "http://testserver/simplefin/accounts?balances-only=1&version=1",
+            headers=headers,
+        )
+        self.assertEqual(balances_status, 200)
+        balances_account = json.loads(balances_response)["accounts"][0]
+        self.assertEqual(balances_account["transactions"], [])
+        self.assertEqual(balances_account["balance"], "1064.70")
+
+
+if __name__ == "__main__":
+    unittest.main()
