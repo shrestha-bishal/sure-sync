@@ -110,35 +110,55 @@
             <div class="account-modal-main">
                 <div class="modal-header" id="account-modal-title">Add Account</div>
                 <form id="accountForm" onsubmit="event.preventDefault(); saveAccount();">
-                    <input type="text" name="bank_name" placeholder="Bank name" required>
-                    <input type="text" name="bank_id" placeholder="Bank Id">
-                    <input type="text" name="account_name" placeholder="Account name" required>
-                    <input type="text" name="account_id" placeholder="Account Id" required>
-                    {% if sure_accounts %}
-                        <select name="sure_account_id" required>
-                            <option value="" disabled selected hidden>Mapped Sure Account</option>
-                            {% for account in sure_accounts %}
-                                <option value="{{ account.id }}">
-                                    {{ account.name }} ({{ account.currency }}) [{{ account.classification | title }}/{{ account.account_type | title }}]
-                                </option>
-                            {% endfor %}
-                        </select>
-                    {% else %}
-                        <input
-                            type="text"
-                            name="sure_account_id"
-                            placeholder="Sure account ID"
-                            required
-                        >
-                    {% endif %}
-                    <label>
-                        Delivery mode
-                        <select name="delivery_mode">
-                            <option value="push">Push to Sure (immediate)</option>
-                            <option value="simplefin">Serve via SimpleFIN (Sure pulls periodically)</option>
-                        </select>
+                    <div class="account-details-grid">
+                        <label>
+                            Bank name
+                            <input type="text" name="bank_name" placeholder="Bank name" required>
+                        </label>
+                        <label>
+                            Bank ID
+                            <input type="text" name="bank_id" placeholder="Bank ID">
+                        </label>
+                        <label>
+                            Account name
+                            <input type="text" name="account_name" placeholder="Account name" required>
+                        </label>
+                        <label>
+                            Account ID
+                            <input type="text" name="account_id" placeholder="Account ID" required>
+                        </label>
+                        <label class="account-details-full-row">
+                            Mapped Sure Account
+                            {% if sure_accounts %}
+                                <select name="sure_account_id" required>
+                                    <option value="" disabled selected hidden>Select a Sure account</option>
+                                    {% for account in sure_accounts %}
+                                        <option value="{{ account.id }}">
+                                            {{ account.name }} ({{ account.currency }}) [{{ account.classification | title }}/{{ account.account_type | title }}]
+                                        </option>
+                                    {% endfor %}
+                                </select>
+                            {% else %}
+                                <input
+                                    type="text"
+                                    name="sure_account_id"
+                                    placeholder="Sure account ID"
+                                    required
+                                >
+                            {% endif %}
+                        </label>
+                        <label class="account-details-full-row">
+                            Delivery mode
+                            <select name="delivery_mode">
+                                <option value="push">Push to Sure (immediate)</option>
+                                <option value="simplefin">Serve via SimpleFIN (Sure pulls periodically)</option>
+                            </select>
+                        </label>
+                    </div>
+                    <label class="account-notes-field">
+                        Notes
+                        <textarea name="notes" placeholder="Add notes"></textarea>
                     </label>
-                    <textarea name="notes" placeholder="Notes"></textarea>
                     <label class="csv-import-opt-in">
                         <input
                             type="checkbox"
