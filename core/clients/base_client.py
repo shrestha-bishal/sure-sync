@@ -8,7 +8,7 @@ import requests
 from core.helpers.logger import log, redact_secrets
 
 
-_MAX_GET_BACKOFF_SECONDS = 1
+_MAX_GET_BACKOFF_SECONDS = 2
 
 
 class BaseClient:
