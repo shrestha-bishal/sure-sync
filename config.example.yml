@@ -5,6 +5,7 @@ accounts:
   #   account_name: "Checking"
   #   bank_id: "example-bank"
   #   notes: null
+  #   delivery_mode: "push" # "push" or "simplefin"; existing mappings default to push
   #   csv_import:
   #     template: "example-bank-checking"
   #     filename_pattern: "checking-*.csv" # Must be unique across accounts

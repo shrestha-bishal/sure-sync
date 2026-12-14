@@ -66,6 +66,11 @@
                                     Acc •••• {{ account.account_id[-4:] if account.account_id else '----' }}
                                 </span>
 
+                                <span class="meta-separator">•</span>
+                                <span>
+                                    {{ "Push to Sure" if account.delivery_mode == "push" else "SimpleFIN" }}
+                                </span>
+
                                 {% if account.bank_id %}
                                     <span class="meta-separator">•</span>
 
@@ -126,6 +131,13 @@
                             required
                         >
                     {% endif %}
+                    <label>
+                        Delivery mode
+                        <select name="delivery_mode">
+                            <option value="push">Push to Sure (immediate)</option>
+                            <option value="simplefin">Serve via SimpleFIN (Sure pulls periodically)</option>
+                        </select>
+                    </label>
                     <textarea name="notes" placeholder="Notes"></textarea>
                     <label class="csv-import-opt-in">
                         <input

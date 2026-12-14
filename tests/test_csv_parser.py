@@ -327,6 +327,41 @@ class CsvParserTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(archive_path))
         self.assertFalse(os.path.exists(metadata_path))
 
+    def test_worker_does_not_push_simplefin_accounts(self):
+        self._write_config({"checking": self._template()})
+        path = os.path.join(self.temp_dir.name, "uploaded-checking.csv")
+        with open(path, "w", encoding="utf-8", newline="") as csv_file:
+            csv_file.write(
+                "Bank statement for June\n"
+                "Posted Date,Description,Amount,Reference,Account Number\n"
+                "01/06/2026,Coffee,-12.50,txn-1,123456\n"
+            )
+        mapping = account_config.load_accounts()[0].model_copy(
+            update={"delivery_mode": "simplefin"}
+        )
+        archive_path = os.path.join(self.temp_dir.name, "failed.csv")
+        api_client = Mock()
+        processor = OFXProcessor(
+            parser=Parser(),
+            api_client=api_client,
+            valid_mappings={mapping.account_ref: mapping},
+            stats=Mock(),
+        )
+
+        with (
+            patch("worker.processors.ofx_processor.move", side_effect=os.replace),
+            patch(
+                "worker.processors.ofx_processor.archive_file",
+                return_value=archive_path,
+            ),
+            patch("worker.processors.ofx_processor.log"),
+        ):
+            processor.process(path)
+
+        api_client.create_transaction.assert_not_called()
+        api_client.get_transactions_by_date.assert_not_called()
+        self.assertTrue(os.path.isfile(archive_path))
+
     def test_csv_parser_rejects_files_matching_multiple_templates(self):
         template = self._template()
         second_template = dict(template)

@@ -13,86 +13,72 @@ from urllib.parse import urlsplit
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
+from core.account_config import load_accounts
 
 _CREDENTIAL_HASH_ITERATIONS = 200_000
-_CONNECTION_ID = "sure-sync-prototype-connection"
-_ORGANIZATION_ID = "sure-sync-prototype-org"
+_CONNECTION_ID = "sure-sync-connection"
+_ORGANIZATION_ID = "sure-sync"
 _BALANCE_DATE = int(
     datetime(2026, 12, 14, tzinfo=timezone.utc).timestamp()
 )
-_SAMPLE_ACCOUNTS = (
+_ACCOUNT_FIXTURES = (
     {
-        "id": "sure-sync-prototype-account",
-        "name": "Sure Sync Prototype Account",
         "balance": "1064.70",
         "transactions": (
             {
-                "id": "sure-sync-prototype-txn-001",
                 "posted": int(datetime(2026, 12, 3, 12, tzinfo=timezone.utc).timestamp()),
                 "amount": "-12.50",
-                "description": "Prototype grocery purchase",
+                "description": "Grocery purchase",
             },
             {
-                "id": "sure-sync-prototype-txn-002",
                 "posted": int(datetime(2026, 12, 8, 12, tzinfo=timezone.utc).timestamp()),
                 "amount": "125.00",
-                "description": "Prototype salary deposit",
+                "description": "Salary deposit",
             },
             {
-                "id": "sure-sync-prototype-txn-003",
                 "posted": int(datetime(2026, 12, 12, 12, tzinfo=timezone.utc).timestamp()),
                 "amount": "-47.80",
-                "description": "Prototype utility bill",
+                "description": "Utility bill",
             },
         ),
     },
     {
-        "id": "sure-sync-prototype-savings",
-        "name": "Sure Sync Savings Account",
         "balance": "5390.01",
         "transactions": (
             {
-                "id": "sure-sync-prototype-savings-txn-001",
                 "posted": int(datetime(2026, 12, 3, 12, tzinfo=timezone.utc).timestamp()),
                 "amount": "-85.00",
-                "description": "Prototype savings transfer",
+                "description": "Savings transfer",
             },
             {
-                "id": "sure-sync-prototype-savings-txn-002",
                 "posted": int(datetime(2026, 12, 8, 12, tzinfo=timezone.utc).timestamp()),
                 "amount": "1500.00",
-                "description": "Prototype savings deposit",
+                "description": "Savings deposit",
             },
             {
-                "id": "sure-sync-prototype-savings-txn-003",
                 "posted": int(datetime(2026, 12, 12, 12, tzinfo=timezone.utc).timestamp()),
                 "amount": "-24.99",
-                "description": "Prototype account fee",
+                "description": "Account fee",
             },
         ),
     },
     {
-        "id": "sure-sync-prototype-travel",
-        "name": "Sure Sync Travel Account",
         "balance": "1725.00",
         "transactions": (
             {
-                "id": "sure-sync-prototype-travel-txn-001",
                 "posted": int(datetime(2026, 12, 3, 12, tzinfo=timezone.utc).timestamp()),
                 "amount": "1000.00",
-                "description": "Prototype travel budget transfer",
+                "description": "Travel budget transfer",
             },
             {
-                "id": "sure-sync-prototype-travel-txn-002",
                 "posted": int(datetime(2026, 12, 8, 12, tzinfo=timezone.utc).timestamp()),
                 "amount": "-215.50",
-                "description": "Prototype accommodation",
+                "description": "Accommodation",
             },
             {
-                "id": "sure-sync-prototype-travel-txn-003",
                 "posted": int(datetime(2026, 12, 12, 12, tzinfo=timezone.utc).timestamp()),
                 "amount": "-59.50",
-                "description": "Prototype transit fare",
+                "description": "Transit fare",
             },
         ),
     },
@@ -258,32 +244,43 @@ class SimpleFINStore:
 
 def _simplefin_account_set(
     public_base_url,
+    simplefin_accounts=(),
     start_date=None,
     end_date=None,
     balances_only=False,
 ):
     simplefin_url = f"{public_base_url}/simplefin"
     accounts = []
-    for sample_account in _SAMPLE_ACCOUNTS:
+    for account in simplefin_accounts:
+        account_hash = hashlib.sha256(
+            account.account_ref.encode("utf-8")
+        ).hexdigest()
+        simplefin_account_id = f"sure-sync-{account_hash[:16]}"
+        account_fixture = _ACCOUNT_FIXTURES[
+            int(account_hash[:8], 16) % len(_ACCOUNT_FIXTURES)
+        ]
         transactions = [
-            dict(transaction)
-            for transaction in sample_account["transactions"]
+            {
+                **transaction,
+                "id": f"{simplefin_account_id}-txn-{index + 1:03d}",
+            }
+            for index, transaction in enumerate(account_fixture["transactions"])
             if (start_date is None or transaction["posted"] >= start_date)
             and (end_date is None or transaction["posted"] < end_date)
         ]
         if balances_only:
             transactions = []
         accounts.append({
-            "id": sample_account["id"],
-            "name": sample_account["name"],
+            "id": simplefin_account_id,
+            "name": account.account_name,
             "conn_id": _CONNECTION_ID,
-            "conn_name": "Sure Sync Prototype",
+            "conn_name": "Sure Sync",
             "org": {
                 "domain": "sure-sync.local",
                 "sfin-url": simplefin_url,
             },
             "currency": "AUD",
-            "balance": sample_account["balance"],
+            "balance": account_fixture["balance"],
             "balance-date": _BALANCE_DATE,
             "transactions": transactions,
         })
@@ -293,7 +290,7 @@ def _simplefin_account_set(
         "errors": [],
         "connections": [{
             "conn_id": _CONNECTION_ID,
-            "name": "Sure Sync Prototype",
+            "name": "Sure Sync",
             "org_id": _ORGANIZATION_ID,
             "org_url": "https://sure-sync.local",
             "sfin_url": simplefin_url,
@@ -302,9 +299,14 @@ def _simplefin_account_set(
     }
 
 
-def create_simplefin_app(data_directory, public_base_url):
+def create_simplefin_app(
+    data_directory,
+    public_base_url,
+    account_loader=None,
+):
     public_base_url = _normalize_public_base_url(public_base_url)
     store = SimpleFINStore(data_directory)
+    account_loader = account_loader or load_accounts
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.get("/simplefin/info")
@@ -335,9 +337,15 @@ def create_simplefin_app(data_directory, public_base_url):
     ):
         if version not in {"1", "2"}:
             raise HTTPException(status_code=400, detail="Unsupported SimpleFIN version")
+        simplefin_accounts = [
+            account
+            for account in account_loader()
+            if account.delivery_mode == "simplefin"
+        ]
         return JSONResponse(
             content=_simplefin_account_set(
                 public_base_url,
+                simplefin_accounts=simplefin_accounts,
                 start_date=start_date,
                 end_date=end_date,
                 balances_only=balances_only,
