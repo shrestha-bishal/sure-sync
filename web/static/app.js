@@ -194,6 +194,9 @@ async function saveAccount() {
     const formData = new FormData(form);
 
     const data = Object.fromEntries(formData.entries());
+    if (data.delivery_mode === "simplefin") {
+        data.sure_account_id = null;
+    }
     const csvImportEnabled = form.elements.csv_import_enabled.checked;
     const csvTemplate = String(data.csv_import_template || '').trim();
     const csvFilenamePattern = String(data.csv_import_filename_pattern || '').trim();
@@ -794,13 +797,16 @@ async function loadCsvWizardOptions() {
     csvWizardTemplates = templateData.templates || {};
     const sureAccountsById = new Map();
     const configuredAccounts = await accountsResponse.json();
+    const pushAccounts = configuredAccounts.filter(
+        account => account.delivery_mode === "push"
+    );
     csvWizardFilenamePatternsByAccountRef = new Map(
-        configuredAccounts.map(account => [
+        pushAccounts.map(account => [
             account.account_ref,
             account.csv_import?.filename_pattern || ''
         ])
     );
-    configuredAccounts.forEach(account => {
+    pushAccounts.forEach(account => {
         const sureAccountId = String(account.sure_account_id);
         if (sureAccountsById.has(sureAccountId)) return;
         const sureAccount = (allSureAccounts || []).find(
@@ -1412,7 +1418,18 @@ function openModal() {
     document.getElementById("account-modal-title").innerText = "Add Account";
     document.getElementById("accountForm").reset();
     populateSureAccounts();
+    updateDeliveryModeFields();
     updateCsvAccountFields();
+}
+
+function updateDeliveryModeFields() {
+    const form = document.getElementById("accountForm");
+    const isSimplefin = form.elements.delivery_mode.value === "simplefin";
+    const sureAccountField = document.getElementById("sure-account-field");
+    const sureAccountControl = form.elements.sure_account_id;
+
+    sureAccountField.hidden = isSimplefin;
+    sureAccountControl.required = !isSimplefin;
 }
 
 function closeModal() {
@@ -1592,6 +1609,7 @@ async function editAccount(id) {
     form.csv_import_filename_pattern.value =
         account.csv_import?.filename_pattern || "";
     form.elements.csv_import_enabled.checked = Boolean(account.csv_import);
+    updateDeliveryModeFields();
     updateCsvAccountFields();
 
     document.querySelector(".modal-header").innerText = "Edit Account";

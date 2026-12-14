@@ -34,7 +34,9 @@ def _account_overview(api_client, mappings, valid_mappings):
         ref = account_ref(mapping.bank_id, mapping.account_id)
         is_valid = ref in valid_mappings
         latest_transaction = "Unavailable"
-        if is_valid:
+        if mapping.delivery_mode == "simplefin":
+            latest_transaction = "Provided by SimpleFIN"
+        elif is_valid:
             try:
                 response = api_client.get_transactions(
                     params={"account_id": mapping.sure_account_id}
@@ -65,10 +67,18 @@ def _account_overview(api_client, mappings, valid_mappings):
                 f"{mapping.bank_name} "
                 f"{mask_identifier(mapping.account_id)}"
             ),
-            "sure_account": mask_identifier(mapping.sure_account_id),
+            "sure_account": (
+                "SimpleFIN"
+                if mapping.delivery_mode == "simplefin"
+                else mask_identifier(mapping.sure_account_id)
+            ),
             "latest_transaction": latest_transaction,
             "last_activity": last_activity,
-            "mapping": "Valid" if is_valid else "Invalid",
+            "mapping": (
+                "SimpleFIN"
+                if mapping.delivery_mode == "simplefin"
+                else "Valid" if is_valid else "Invalid"
+            ),
         })
     return rows
 
@@ -152,6 +162,9 @@ def _run_worker(watch, show_transactions, show_accounts, dry_run, dashboard):
 
     for mapping in account_mappings:
         key = account_ref(mapping.bank_id, mapping.account_id)
+        if mapping.delivery_mode == "simplefin":
+            valid_mappings[key] = mapping
+            continue
         if mapping.sure_account_id in sure_account_ids:
             valid_mappings[key] = mapping
         else:
