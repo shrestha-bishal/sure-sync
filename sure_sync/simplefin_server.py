@@ -15,30 +15,86 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 
 
 _CREDENTIAL_HASH_ITERATIONS = 200_000
-_ACCOUNT_ID = "sure-sync-prototype-account"
 _CONNECTION_ID = "sure-sync-prototype-connection"
 _ORGANIZATION_ID = "sure-sync-prototype-org"
 _BALANCE_DATE = int(
     datetime(2026, 12, 14, tzinfo=timezone.utc).timestamp()
 )
-_TRANSACTIONS = (
+_SAMPLE_ACCOUNTS = (
     {
-        "id": "sure-sync-prototype-txn-001",
-        "posted": int(datetime(2026, 12, 3, 12, tzinfo=timezone.utc).timestamp()),
-        "amount": "-12.50",
-        "description": "Prototype grocery purchase",
+        "id": "sure-sync-prototype-account",
+        "name": "Sure Sync Prototype Account",
+        "balance": "1064.70",
+        "transactions": (
+            {
+                "id": "sure-sync-prototype-txn-001",
+                "posted": int(datetime(2026, 12, 3, 12, tzinfo=timezone.utc).timestamp()),
+                "amount": "-12.50",
+                "description": "Prototype grocery purchase",
+            },
+            {
+                "id": "sure-sync-prototype-txn-002",
+                "posted": int(datetime(2026, 12, 8, 12, tzinfo=timezone.utc).timestamp()),
+                "amount": "125.00",
+                "description": "Prototype salary deposit",
+            },
+            {
+                "id": "sure-sync-prototype-txn-003",
+                "posted": int(datetime(2026, 12, 12, 12, tzinfo=timezone.utc).timestamp()),
+                "amount": "-47.80",
+                "description": "Prototype utility bill",
+            },
+        ),
     },
     {
-        "id": "sure-sync-prototype-txn-002",
-        "posted": int(datetime(2026, 12, 8, 12, tzinfo=timezone.utc).timestamp()),
-        "amount": "125.00",
-        "description": "Prototype salary deposit",
+        "id": "sure-sync-prototype-savings",
+        "name": "Sure Sync Savings Account",
+        "balance": "5390.01",
+        "transactions": (
+            {
+                "id": "sure-sync-prototype-savings-txn-001",
+                "posted": int(datetime(2026, 12, 3, 12, tzinfo=timezone.utc).timestamp()),
+                "amount": "-85.00",
+                "description": "Prototype savings transfer",
+            },
+            {
+                "id": "sure-sync-prototype-savings-txn-002",
+                "posted": int(datetime(2026, 12, 8, 12, tzinfo=timezone.utc).timestamp()),
+                "amount": "1500.00",
+                "description": "Prototype savings deposit",
+            },
+            {
+                "id": "sure-sync-prototype-savings-txn-003",
+                "posted": int(datetime(2026, 12, 12, 12, tzinfo=timezone.utc).timestamp()),
+                "amount": "-24.99",
+                "description": "Prototype account fee",
+            },
+        ),
     },
     {
-        "id": "sure-sync-prototype-txn-003",
-        "posted": int(datetime(2026, 12, 12, 12, tzinfo=timezone.utc).timestamp()),
-        "amount": "-47.80",
-        "description": "Prototype utility bill",
+        "id": "sure-sync-prototype-travel",
+        "name": "Sure Sync Travel Account",
+        "balance": "1725.00",
+        "transactions": (
+            {
+                "id": "sure-sync-prototype-travel-txn-001",
+                "posted": int(datetime(2026, 12, 3, 12, tzinfo=timezone.utc).timestamp()),
+                "amount": "1000.00",
+                "description": "Prototype travel budget transfer",
+            },
+            {
+                "id": "sure-sync-prototype-travel-txn-002",
+                "posted": int(datetime(2026, 12, 8, 12, tzinfo=timezone.utc).timestamp()),
+                "amount": "-215.50",
+                "description": "Prototype accommodation",
+            },
+            {
+                "id": "sure-sync-prototype-travel-txn-003",
+                "posted": int(datetime(2026, 12, 12, 12, tzinfo=timezone.utc).timestamp()),
+                "amount": "-59.50",
+                "description": "Prototype transit fare",
+            },
+        ),
     },
 )
 
@@ -207,29 +263,31 @@ def _simplefin_account_set(
     balances_only=False,
 ):
     simplefin_url = f"{public_base_url}/simplefin"
-    transactions = [
-        dict(transaction)
-        for transaction in _TRANSACTIONS
-        if (start_date is None or transaction["posted"] >= start_date)
-        and (end_date is None or transaction["posted"] < end_date)
-    ]
-    if balances_only:
-        transactions = []
+    accounts = []
+    for sample_account in _SAMPLE_ACCOUNTS:
+        transactions = [
+            dict(transaction)
+            for transaction in sample_account["transactions"]
+            if (start_date is None or transaction["posted"] >= start_date)
+            and (end_date is None or transaction["posted"] < end_date)
+        ]
+        if balances_only:
+            transactions = []
+        accounts.append({
+            "id": sample_account["id"],
+            "name": sample_account["name"],
+            "conn_id": _CONNECTION_ID,
+            "conn_name": "Sure Sync Prototype",
+            "org": {
+                "domain": "sure-sync.local",
+                "sfin-url": simplefin_url,
+            },
+            "currency": "AUD",
+            "balance": sample_account["balance"],
+            "balance-date": _BALANCE_DATE,
+            "transactions": transactions,
+        })
 
-    account = {
-        "id": _ACCOUNT_ID,
-        "name": "Sure Sync Prototype Account",
-        "conn_id": _CONNECTION_ID,
-        "conn_name": "Sure Sync Prototype",
-        "org": {
-            "domain": "sure-sync.local",
-            "sfin-url": simplefin_url,
-        },
-        "currency": "AUD",
-        "balance": "1064.70",
-        "balance-date": _BALANCE_DATE,
-        "transactions": transactions,
-    }
     return {
         "errlist": [],
         "errors": [],
@@ -240,7 +298,7 @@ def _simplefin_account_set(
             "org_url": "https://sure-sync.local",
             "sfin_url": simplefin_url,
         }],
-        "accounts": [account],
+        "accounts": accounts,
     }
 
 
