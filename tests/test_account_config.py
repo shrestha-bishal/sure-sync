@@ -3,6 +3,7 @@ import errno
 import os
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 from fastapi import HTTPException
@@ -518,6 +519,65 @@ class AccountConfigTests(unittest.TestCase):
         self.assertEqual(transaction.delivery_mode, "push")
         self.assertEqual(transaction.delivery_status, "sent")
         self.assertEqual(account_config.load_accounts()[0].sure_account_id, "42")
+
+    def test_existing_new_tables_merge_and_remove_legacy_tables(self):
+        test_engine = self._create_legacy_engine(
+            accounts=[self._legacy_account(7, "42")],
+            syncs=[self._legacy_sync(1, 7)],
+            transactions=[self._legacy_transaction(2, 7)],
+        )
+        db.SQLModel.metadata.create_all(test_engine)
+        with test_engine.begin() as connection:
+            connection.execute(
+                db.AccountSync.__table__.insert(),
+                {
+                    "account_ref": ":123456789",
+                    "last_synced_at": datetime(2024, 1, 3, tzinfo=timezone.utc),
+                    "created_at": datetime(2024, 1, 1, tzinfo=timezone.utc),
+                },
+            )
+            connection.execute(
+                db.Transaction.__table__.insert(),
+                {
+                    "account_ref": ":123456789",
+                    "source_format": "csv",
+                    "source_transaction_id": None,
+                    "fingerprint": "v1:existing",
+                    "date": "2024-01-03",
+                    "description": "Salary",
+                    "amount": "20.00",
+                    "currency": "AUD",
+                    "payee": None,
+                    "is_pending": False,
+                    "delivery_mode": "simplefin",
+                    "delivery_status": None,
+                    "external_id": None,
+                    "message": None,
+                    "created_at": datetime(2024, 1, 3, tzinfo=timezone.utc),
+                    "last_attempt_at": None,
+                },
+            )
+
+        self._migrate(test_engine)
+
+        tables = set(inspect(test_engine).get_table_names())
+        self.assertNotIn("accountsync", tables)
+        self.assertNotIn("transaction", tables)
+        with test_engine.connect() as connection:
+            transactions = connection.execute(
+                text(
+                    'SELECT description FROM "transactions" ORDER BY description'
+                )
+            ).scalars().all()
+            last_synced_at = connection.execute(
+                text(
+                    'SELECT last_synced_at FROM "account_sync" '
+                    'WHERE account_ref = :account_ref'
+                ),
+                {"account_ref": ":123456789"},
+            ).scalar_one()
+        self.assertEqual(transactions, ["Coffee", "Salary"])
+        self.assertTrue(str(last_synced_at).startswith("2024-01-03"))
 
     def test_orphaned_history_is_preserved_as_legacy_reference(self):
         test_engine = self._create_legacy_engine(
