@@ -1,4 +1,4 @@
-<img width="1000" height="180" alt="icon-wide" src="https://github.com/user-attachments/assets/46144220-6710-4dd5-b25c-9f0d7bea5d18" />
+<img width="800" height="180" alt="icon-wide" src="https://github.com/user-attachments/assets/46144220-6710-4dd5-b25c-9f0d7bea5d18" />
 
 **Privacy-first, self-hosted transaction ingestion for importing OFX, QFX, and CSV statements into Sure Finance, with Docker and native CLI support.**
 
