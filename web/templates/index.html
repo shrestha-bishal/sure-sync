@@ -12,213 +12,219 @@
         <script src="/static/app.js" defer></script>
     </head>
 
-    <body>
-        <div class="topbar">
-            <div class="files-log-inline">
-                <div class="files-log-title">
-                    Files Log
+    <body class="dashboard-page">
+        <div class="dashboard-layout">
+            <aside class="dashboard-sidebar" aria-hidden="true"></aside>
+
+            <main class="dashboard-content">
+                <div class="topbar">
+                    <div class="files-log-inline">
+                        <div class="files-log-title">
+                            Files Log
+                        </div>
+
+                        <div class="divider"></div>
+
+                        <div class="inline-stat processed">
+                            <span class="dot"></span>
+                            <span class="inline-label">Processed</span>
+                            <span class="inline-value" id="files-processed">0</span>
+                        </div>
+
+                        <div class="divider"></div>
+
+                        <div class="inline-stat success">
+                            <span class="dot"></span>
+                            <span class="inline-label">Success</span>
+                            <span class="inline-value" id="files-success">0</span>
+                        </div>
+
+                        <div class="divider"></div>
+
+                        <div class="inline-stat failed">
+                            <span class="dot"></span>
+                            <span class="inline-label">Failed</span>
+                            <span class="inline-value" id="files-failed">0</span>
+                        </div>
+                    </div>
+
+                    <div class="topbar-actions">
+                        <button id="open-upload-files" class="settings-link upload-files-link" type="button">
+                            <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
+                            <span>Upload files</span>
+                        </button>
+                        <a href="/settings" class="settings-link">
+                            <i class="fa-solid fa-gear"></i>
+                            <span>Accounts</span>
+                        </a>
+                        {% if auth_enabled %}
+                            <form method="post" action="/logout">
+                                <button type="submit" class="logout-link">Sign out</button>
+                            </form>
+                        {% endif %}
+                    </div>
                 </div>
 
-                <div class="divider"></div>
-                
-                <div class="inline-stat processed">
-                    <span class="dot"></span>
-                    <span class="inline-label">Processed</span>
-                    <span class="inline-value" id="files-processed">0</span>
-                </div>
-
-                <div class="divider"></div>
-
-                <div class="inline-stat success">
-                    <span class="dot"></span>
-                    <span class="inline-label">Success</span>
-                    <span class="inline-value" id="files-success">0</span>
-                </div>
-
-                <div class="divider"></div>
-
-                <div class="inline-stat failed">
-                    <span class="dot"></span>
-                    <span class="inline-label">Failed</span>
-                    <span class="inline-value" id="files-failed">0</span>
-                </div>
-            </div>
-
-            <div class="topbar-actions">
-                <button id="open-upload-files" class="settings-link upload-files-link" type="button">
-                    <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
-                    <span>Upload files</span>
-                </button>
-                <a href="/settings" class="settings-link">
-                    <i class="fa-solid fa-gear"></i>
-                    <span>Accounts</span>
-                </a>
-                {% if auth_enabled %}
-                    <form method="post" action="/logout">
-                        <button type="submit" class="logout-link">Sign out</button>
-                    </form>
+                {% if sure_api_error %}
+                    <div class="api-warning" role="status">{{ sure_api_error }}</div>
                 {% endif %}
-            </div>
-        </div>
+                <div id="upload-status" class="upload-status" role="status" aria-live="polite" hidden></div>
 
-        {% if sure_api_error %}
-            <div class="api-warning" role="status">{{ sure_api_error }}</div>
-        {% endif %}
-        <div id="upload-status" class="upload-status" role="status" aria-live="polite" hidden></div>
-
-        <div class="grid">
-            <div class="card accounts-dashboard-card">
-                <div class="label">
-                    Accounts
-                </div>
-
-                <div class="dashboard-accounts-list">
-                    {% for account in filtered_accounts %}
-                        <div class="dashboard-account-row">
-                            <div class="dashboard-account-info">
-                                <div class="account-main">
-                                    {{ account.account_name }}
-                                </div>
-
-                                <div class="account-sub">
-                                    {{ account.bank_name }}
-                                </div>
-
-                                <div class="account-meta">
-                                    {% if account.sure_account_id %}
-                                        <span
-                                            class="meta-pill sure-account-name"
-                                            data-sure-account-id="{{ account.sure_account_id }}"
-                                        >
-                                            {{ sure_account_names.get(account.sure_account_id | string, 'Sure account unavailable') }}
-                                        </span>
-                                    {% else %}
-                                        <span class="meta-pill">SimpleFIN</span>
-                                    {% endif %}
-
-                                    <span class="meta-separator">•</span>
-
-                                    <span>
-                                        Acc •••• {{ account.account_id[-4:] if account.account_id else '----' }}
-                                    </span>
-
-                                    {% if account.bank_id %}
-                                        <span class="meta-separator">•</span>
-
-                                        <span>
-                                            Bank •••• {{ account.bank_id[-4:] }}
-                                        </span>
-                                    {% endif %}
-                                </div>
-                            </div>
-
-                            <div class="dashboard-account-stats">
-                                <div class="dashboard-stat">
-                                    <div class="dashboard-stat-label">
-                                        Balance
-                                    </div>
-
-                                    <div class="dashboard-stat-value">
-                                        {% set balance = account_balances.get(account.account_ref, {}) %}
-                                        {% if balance.get("amount") is not none %}
-                                            {{ balance.get("amount") }} · {{ balance.get("as_of") }} · {{ balance.get("source") }}
-                                        {% else %}
-                                            Unknown
-                                        {% endif %}
-                                    </div>
-                                </div>
-
-                                <div class="dashboard-stat">
-                                    <div class="dashboard-stat-label">
-                                        Last Sync
-                                    </div>
-
-                                    <div class="dashboard-stat-value success" data-account-ref="{{ account.account_ref }}"></div>
-
-                                    <!-- <div class="dashboard-stat-value failed">
-                                        Failed
-                                    </div> -->
-                                </div>
-                            </div>
-                        </div>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <div class="card uploads-card">
-                <div class="uploads-header">
-                    <div class="uploads-heading">
+                <div class="grid">
+                    <div class="card accounts-dashboard-card">
                         <div class="label">
-                            Recent Transaction Uploads
+                            Accounts
                         </div>
 
-                        <div class="uploads-filter-status" id="uploads-filter-status" aria-live="polite">
-                            <i class="fa-solid fa-layer-group"></i>
-                            <span id="uploads-filter-label">All uploads</span>
+                        <div class="dashboard-accounts-list">
+                            {% for account in filtered_accounts %}
+                                <div class="dashboard-account-row">
+                                    <div class="dashboard-account-info">
+                                        <div class="account-main">
+                                            {{ account.account_name }}
+                                        </div>
+
+                                        <div class="account-sub">
+                                            {{ account.bank_name }}
+                                        </div>
+
+                                        <div class="account-meta">
+                                            {% if account.sure_account_id %}
+                                                <span
+                                                    class="meta-pill sure-account-name"
+                                                    data-sure-account-id="{{ account.sure_account_id }}"
+                                                >
+                                                    {{ sure_account_names.get(account.sure_account_id | string, 'Sure account unavailable') }}
+                                                </span>
+                                            {% else %}
+                                                <span class="meta-pill">SimpleFIN</span>
+                                            {% endif %}
+
+                                            <span class="meta-separator">•</span>
+
+                                            <span>
+                                                Acc •••• {{ account.account_id[-4:] if account.account_id else '----' }}
+                                            </span>
+
+                                            {% if account.bank_id %}
+                                                <span class="meta-separator">•</span>
+
+                                                <span>
+                                                    Bank •••• {{ account.bank_id[-4:] }}
+                                                </span>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+
+                                    <div class="dashboard-account-stats">
+                                        <div class="dashboard-stat">
+                                            <div class="dashboard-stat-label">
+                                                Balance
+                                            </div>
+
+                                            <div class="dashboard-stat-value">
+                                                {% set balance = account_balances.get(account.account_ref, {}) %}
+                                                {% if balance.get("amount") is not none %}
+                                                    {{ balance.get("amount") }} · {{ balance.get("as_of") }} · {{ balance.get("source") }}
+                                                {% else %}
+                                                    Unknown
+                                                {% endif %}
+                                            </div>
+                                        </div>
+
+                                        <div class="dashboard-stat">
+                                            <div class="dashboard-stat-label">
+                                                Last Sync
+                                            </div>
+
+                                            <div class="dashboard-stat-value success" data-account-ref="{{ account.account_ref }}"></div>
+
+                                            <!-- <div class="dashboard-stat-value failed">
+                                                Failed
+                                            </div> -->
+                                        </div>
+                                    </div>
+                                </div>
+                            {% endfor %}
                         </div>
                     </div>
 
-                    <div class="uploads-filter-controls">
-                        <span class="uploads-filter-caption">
-                            <i class="fa-solid fa-filter"></i>
-                            Filter by status
-                        </span>
+                    <div class="card uploads-card">
+                        <div class="uploads-header">
+                            <div class="uploads-heading">
+                                <div class="label">
+                                    Recent Transaction Uploads
+                                </div>
 
-                        <div class="uploads-stats">
+                                <div class="uploads-filter-status" id="uploads-filter-status" aria-live="polite">
+                                    <i class="fa-solid fa-layer-group"></i>
+                                    <span id="uploads-filter-label">All uploads</span>
+                                </div>
+                            </div>
 
-                        <button class="upload-stat total is-active" type="button" data-upload-filter="all" aria-pressed="true">
-                            <span class="dot"></span>
-                            <span class="text">Total</span>
-                            <span class="value" id="uploads-total">0</span>
-                        </button>
+                            <div class="uploads-filter-controls">
+                                <span class="uploads-filter-caption">
+                                    <i class="fa-solid fa-filter"></i>
+                                    Filter by status
+                                </span>
 
-                        <button class="upload-stat success" type="button" data-upload-filter="success" aria-pressed="false">
-                            <span class="dot"></span>
-                            <span class="text">Success</span>
-                            <span class="value" id="uploads-success">0</span>
-                        </button>
+                                <div class="uploads-stats">
 
-                        <button class="upload-stat failed" type="button" data-upload-filter="failed" aria-pressed="false">
-                            <span class="dot"></span>
-                            <span class="text">Failed</span>
-                            <span class="value" id="uploads-failed">0</span>
-                        </button>
+                                <button class="upload-stat total is-active" type="button" data-upload-filter="all" aria-pressed="true">
+                                    <span class="dot"></span>
+                                    <span class="text">Total</span>
+                                    <span class="value" id="uploads-total">0</span>
+                                </button>
 
-                        <button class="upload-stat duplicate" type="button" data-upload-filter="duplicate" aria-pressed="false">
-                            <span class="dot"></span>
-                            <span class="text">Duplicate</span>
-                            <span class="value" id="uploads-duplicate">0</span>
-                        </button>
+                                <button class="upload-stat success" type="button" data-upload-filter="success" aria-pressed="false">
+                                    <span class="dot"></span>
+                                    <span class="text">Success</span>
+                                    <span class="value" id="uploads-success">0</span>
+                                </button>
+
+                                <button class="upload-stat failed" type="button" data-upload-filter="failed" aria-pressed="false">
+                                    <span class="dot"></span>
+                                    <span class="text">Failed</span>
+                                    <span class="value" id="uploads-failed">0</span>
+                                </button>
+
+                                <button class="upload-stat duplicate" type="button" data-upload-filter="duplicate" aria-pressed="false">
+                                    <span class="dot"></span>
+                                    <span class="text">Duplicate</span>
+                                    <span class="value" id="uploads-duplicate">0</span>
+                                </button>
+
+                                </div>
+                            </div>
 
                         </div>
+
+                        <div class="uploads-table-wrapper">
+                            <table class="uploads-table">
+                                <thead>
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Description</th>
+                                        <th>Amount</th>
+                                        <th>Account</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+
+                                <tbody id="uploads-tbody">
+                                    <tr class="uploads-empty" id="uploads-empty">
+                                        <td colspan="5">
+                                            <i class="fa-regular fa-folder-open"></i>
+                                            <span id="uploads-empty-label">No uploads yet</span>
+                                            <button type="button" id="uploads-clear-filter">Show all uploads</button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
-
                 </div>
-
-                <div class="uploads-table-wrapper">
-                    <table class="uploads-table">
-                        <thead>
-                            <tr>
-                                <th>Date</th>
-                                <th>Description</th>
-                                <th>Amount</th>
-                                <th>Account</th>
-                                <th>Status</th>
-                            </tr>
-                        </thead>
-
-                        <tbody id="uploads-tbody">
-                            <tr class="uploads-empty" id="uploads-empty">
-                                <td colspan="5">
-                                    <i class="fa-regular fa-folder-open"></i>
-                                    <span id="uploads-empty-label">No uploads yet</span>
-                                    <button type="button" id="uploads-clear-filter">Show all uploads</button>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+            </main>
         </div>
 
         <input

@@ -97,6 +97,14 @@ body {
     -moz-osx-font-smoothing: grayscale;
 }
 
+body.dashboard-page {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+}
+
 .api-warning {
     margin-bottom: 18px;
     padding: 12px 16px;
@@ -108,12 +116,41 @@ body {
 }
 
 /* Layout */
+.dashboard-layout {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    align-items: start;
+}
+
+.dashboard-sidebar {
+    position: sticky;
+    top: 0;
+    height: 100%;
+    min-height: 0;
+    border-right: 1px solid rgba(17, 24, 39, 0.06);
+    background: rgba(255, 255, 255, 0.92);
+}
+
+.dashboard-content {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 24px;
+    overflow: hidden;
+}
+
 .grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 18px;
     align-items: start;
-    height: calc(100vh - 120px);
+    flex: 1;
+    min-height: 0;
 }
 
 /* Card */
@@ -1564,6 +1601,28 @@ body {
         padding: 20px;
     }
 
+    body.dashboard-page {
+        height: auto;
+        min-height: 100vh;
+        overflow: auto;
+    }
+
+    .dashboard-layout {
+        height: auto;
+        min-height: 100vh;
+    }
+
+    .dashboard-sidebar {
+        height: 100vh;
+    }
+
+    .dashboard-content {
+        height: auto;
+        min-height: 100vh;
+        padding: 20px;
+        overflow: visible;
+    }
+
     .grid {
         grid-template-columns: 1fr;
         height: auto;
@@ -1582,6 +1641,19 @@ body {
 @media (max-width: 760px) {
     body {
         padding: 14px;
+    }
+
+    .dashboard-content {
+        min-height: 100vh;
+        padding: 14px;
+    }
+
+    .dashboard-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .dashboard-sidebar {
+        display: none;
     }
 
     .topbar,
