@@ -119,6 +119,19 @@ def mark_transactions_attempted(transaction_ids):
         session.commit()
 
 
+def get_claimed_external_ids(account_ref):
+    with Session(engine) as session:
+        statement = select(TransactionDb.external_id).where(
+            TransactionDb.account_ref == account_ref,
+            TransactionDb.external_id.is_not(None),
+        )
+        return {
+            str(external_id)
+            for external_id in session.exec(statement).all()
+            if external_id
+        }
+
+
 def get_simplefin_transactions(
     account_ref,
     start_date=None,

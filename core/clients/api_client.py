@@ -27,5 +27,14 @@ class ApiClient(BaseClient):
     def create_transaction(self, transaction: Transaction) -> CreationResult:
         return self.transaction_client.create(transaction)
 
-    def transaction_exists(self, transaction: Transaction) -> bool:
-        return self.transaction_client.exists(transaction)
+    def find_unclaimed_transaction_id(
+        self,
+        transaction: Transaction,
+        existing_transactions,
+        claimed_ids,
+    ):
+        return self.transaction_client.find_unclaimed_match_id(
+            transaction,
+            existing_transactions,
+            claimed_ids,
+        )

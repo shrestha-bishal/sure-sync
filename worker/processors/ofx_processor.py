@@ -10,6 +10,7 @@ from core.helpers.logger import (
     redact_secrets,
 )
 from core.services.transaction_service import (
+    get_claimed_external_ids,
     store_imported_transaction,
     update_delivery_result,
 )
@@ -149,6 +150,7 @@ class OFXProcessor:
                     "mapping": mapping,
                     "date": transaction_date,
                     "ledger_transaction": ledger_transaction,
+                    "fingerprint": fingerprint,
                     "delivery_mode": (
                         ledger_transaction.delivery_mode
                         if ledger_transaction
@@ -162,6 +164,45 @@ class OFXProcessor:
             to_date = max(transaction_dates)
             archive_from_date = datetime.fromisoformat(from_date)
             archive_to_date = datetime.fromisoformat(to_date)
+
+            reconciliation_items = {}
+            for item in mapped_transactions:
+                ledger_transaction = item["ledger_transaction"]
+                if (
+                    item["delivery_mode"] != "push"
+                    or (
+                        ledger_transaction
+                        and ledger_transaction.delivery_status
+                        in {"sent", "duplicate"}
+                    )
+                ):
+                    continue
+                mapping = item["mapping"]
+                reconciliation_items.setdefault(
+                    mapping.account_ref,
+                    [],
+                ).append(item)
+
+            sure_transactions = {}
+            claimed_external_ids = {}
+            if self.api_client is not None:
+                for account_ref_value, items in reconciliation_items.items():
+                    mapping = items[0]["mapping"]
+                    if not mapping.sure_account_id:
+                        continue
+                    item_dates = [item["date"] for item in items]
+                    sure_transactions[account_ref_value] = (
+                        self.api_client.get_transactions_by_date(
+                            from_date=date.fromisoformat(min(item_dates)),
+                            to_date=date.fromisoformat(max(item_dates)),
+                            account_ids=[mapping.sure_account_id],
+                        )
+                    )
+                    claimed_external_ids[account_ref_value] = (
+                        set()
+                        if self.dry_run
+                        else get_claimed_external_ids(account_ref_value)
+                    )
 
             for item in mapped_transactions:
                 data = item["data"]
@@ -236,13 +277,55 @@ class OFXProcessor:
 
                 transaction = Transaction.from_ofx_data(
                     sure_account_id=mapping.sure_account_id,
-                    data=data)
+                    data=data,
+                    external_id=item["fingerprint"],
+                    source="sure-sync",
+                )
+
+                account_claimed_ids = claimed_external_ids.get(
+                    mapping.account_ref,
+                    set(),
+                )
+                existing_transaction_id = (
+                    self.api_client.find_unclaimed_transaction_id(
+                        transaction,
+                        sure_transactions.get(mapping.account_ref, []),
+                        account_claimed_ids,
+                    )
+                    if self.api_client is not None
+                    else None
+                )
+                if existing_transaction_id:
+                    account_claimed_ids.add(existing_transaction_id)
+                    if not self.dry_run:
+                        update_delivery_result(
+                            ledger_transaction.id,
+                            "duplicate",
+                            message="Matched existing Sure transaction",
+                            external_id=existing_transaction_id,
+                        )
+                        upsert_account_sync(mapping.account_ref)
+                        if self.account_activity_callback:
+                            self.account_activity_callback(
+                                mapping.account_ref,
+                                item["date"],
+                            )
+                    if self.show_transactions:
+                        transaction_rows.append((
+                            item["date"],
+                            self._format_amount(
+                                data.get("amount"),
+                                data.get("currency"),
+                            ),
+                            transaction.nature or "",
+                            transaction.name or "",
+                            "Duplicate",
+                        ))
+                    continue
 
                 try:
                     if self.dry_run:
-                        is_duplicate = self.api_client.transaction_exists(
-                            transaction
-                        )
+                        is_duplicate = False
                     else:
                         result = self.api_client.create_transaction(
                             transaction=transaction
