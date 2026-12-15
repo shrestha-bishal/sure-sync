@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
@@ -164,6 +165,25 @@ def get_all_transactions(start_date=None, end_date=None):
         statement = statement.order_by(TransactionDb.created_at.asc())
         
         return session.exec(statement).all()
+
+
+def get_transactions_updated_since(since):
+    with Session(engine) as session:
+        statement = (
+            select(TransactionDb)
+            .where(
+                or_(
+                    TransactionDb.created_at >= since,
+                    TransactionDb.last_attempt_at >= since,
+                )
+            )
+            .order_by(
+                TransactionDb.created_at.asc(),
+                TransactionDb.id.asc(),
+            )
+        )
+        return session.exec(statement).all()
+
 
 def parse_dt(value: str):
     return datetime.fromisoformat(value)
