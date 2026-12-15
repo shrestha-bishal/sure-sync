@@ -20,6 +20,8 @@ The current release includes a web dashboard for live status, processing statist
 - Docker or standalone native CLI deployment
 - Automatic deduplication of transactions  
 - Account mappings stored in a local `config.yml`, editable manually or through the optional dashboard
+- Account balances from bank statements, with estimated balances from an opening balance and later transactions
+- Optional SimpleFIN-compatible API for accounts configured with `delivery_mode: simplefin`
 - Web dashboard for monitoring stats and managing account mappings
 - Persistent state storage in a host-mounted data directory
 - Secure local credentials via `.env`
@@ -189,6 +191,57 @@ accounts:
 `bank_id` may be `null`; Sure Sync then identifies the source account as `:account_id`. Keep `config.yml` private and do not commit it. The web dashboard is optional and edits this same mounted file.
 
 The web dashboard remains available when Sure is offline or not configured. In that case it displays configured Sure IDs and allows manual ID entry; the worker still needs Sure API access to create transactions.
+
+### Account balances
+
+Sure Sync stores bank balances locally in its database in both `push` and `simplefin` delivery modes; it never writes a changing balance back to `config.yml` or sends balances to Sure. OFX/QFX imports use the statement's ledger balance. CSV templates may optionally map a `columns.balance` column; when present, the balance associated with the newest transaction date is used, regardless of row order. Older statement balances do not replace newer saved balances.
+
+An account can also have an optional manually configured opening balance:
+
+```yaml
+accounts:
+  - sure_account_id: "your-sure-account-id"
+    bank_name: "Your bank"
+    account_id: "your-bank-account-id"
+    account_name: "Checking"
+    bank_id: "your-bank-id"
+    opening_balance:
+      amount: "1000.00"
+      date: "2026-11-30" # Closing balance through the end of this date
+```
+
+Sure Sync uses the saved bank balance when no later posted transactions exist. If there are later non-pending transactions, it adds them to the snapshot and labels the result `estimated` without changing the saved snapshot. If there is no bank snapshot, it can estimate from `opening_balance` and later non-pending transactions. Transactions dated on the opening-balance date are excluded because that amount is the closing balance for that day. Pending transactions are excluded. Without either a bank snapshot or opening balance, the balance is `unknown`.
+
+The CLI account list and dashboard show the amount, date, and source (`bank`, `estimated`, or `unknown`). The SimpleFIN API returns known balances; accounts with unknown balances are omitted and reported in `errlist`.
+
+### SimpleFIN API (optional)
+
+Set `delivery_mode: simplefin` on an account mapping to make its imported transactions available through Sure Sync's SimpleFIN-compatible API instead of pushing them to Sure. Existing mappings default to `push`. For example:
+
+```yaml
+accounts:
+  - bank_name: "Your bank"
+    account_id: "your-bank-account-id"
+    account_name: "Checking"
+    bank_id: "your-bank-id"
+    delivery_mode: simplefin
+```
+
+Run the API with the same home/configuration and data directory used by the worker:
+
+```bash
+sure-sync simplefin serve --public-base-url https://finance.example.com
+```
+
+The server binds to `127.0.0.1:9001` by default. For a remote SimpleFIN client, put it behind a TLS-enabled reverse proxy and route `/simplefin` to the server. Set `--public-base-url` to the externally reachable HTTPS origin (without a path). `SIMPLEFIN_BIND_ADDRESS`, `SIMPLEFIN_PORT`, and `SIMPLEFIN_PUBLIC_BASE_URL` can be used instead of the corresponding serve options.
+
+Create a one-time setup token using that same public origin, then enter the printed token into your SimpleFIN client:
+
+```bash
+sure-sync simplefin token --public-base-url https://finance.example.com
+```
+
+Treat the token as a secret and claim it only once. The API supports SimpleFIN versions 1 and 2, and only serves accounts configured with `delivery_mode: simplefin`. Accounts without a known balance are omitted from the response and included in `errlist`. The API currently reports account currency as `AUD`; make sure that matches your account before connecting a client. Automated endpoint tests pass, but verify connectivity with your chosen SimpleFIN client and reverse-proxy setup before relying on live sync.
 
 ### Upgrading from v3 to v4
 
