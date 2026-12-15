@@ -65,7 +65,7 @@ def load_accounts() -> list[Account]:
     refs = set()
     for raw_account in raw_accounts:
         account = _normalize_account(Account.model_validate(raw_account))
-        if not account.sure_account_id:
+        if account.delivery_mode == "push" and not account.sure_account_id:
             raise ValueError("Each account mapping requires sure_account_id")
 
         ref = account_ref(account.bank_id, account.account_id)
@@ -190,7 +190,7 @@ def save_accounts(accounts: list[Account]) -> None:
     for account in accounts:
         account = _normalize_account(Account.model_validate(account))
         ref = account_ref(account.bank_id, account.account_id)
-        if not account.sure_account_id:
+        if account.delivery_mode == "push" and not account.sure_account_id:
             raise ValueError("Each account mapping requires sure_account_id")
         if ref in refs:
             raise ValueError(f"Duplicate account mapping for '{ref}'")

@@ -15,12 +15,17 @@ from yaml import YAMLError
 DEFAULT_API_URL = "http://localhost:3000/api/v1/"
 DEFAULT_WEB_BIND_ADDRESS = "127.0.0.1"
 DEFAULT_WEB_PORT = 9000
+DEFAULT_SIMPLEFIN_BIND_ADDRESS = "127.0.0.1"
+DEFAULT_SIMPLEFIN_PORT = 9001
 
 
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="sure-sync",
-        description="Import OFX, QFX, and CSV transactions into Sure.",
+        description=(
+            "Import OFX, QFX, and CSV transactions into Sure, "
+            "or run the SimpleFIN API server."
+        ),
     )
     parser.add_argument(
         "--home",
@@ -117,6 +122,47 @@ def build_parser():
         type=int,
         default=DEFAULT_WEB_PORT,
         help=f"port to bind (default: {DEFAULT_WEB_PORT})",
+    )
+
+    simplefin_parser = commands.add_parser(
+        "simplefin",
+        help="serve the optional SimpleFIN API",
+    )
+    simplefin_commands = simplefin_parser.add_subparsers(
+        dest="simplefin_command",
+        required=True,
+    )
+    simplefin_serve_parser = simplefin_commands.add_parser(
+        "serve",
+        help="run the SimpleFIN API server",
+    )
+    simplefin_serve_parser.add_argument(
+        "--host",
+        default=None,
+        help=(
+            "interface to bind "
+            f"(default: {DEFAULT_SIMPLEFIN_BIND_ADDRESS})"
+        ),
+    )
+    simplefin_serve_parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help=f"port to bind (default: {DEFAULT_SIMPLEFIN_PORT})",
+    )
+    simplefin_serve_parser.add_argument(
+        "--public-base-url",
+        default=None,
+        help="public origin used in setup and access URLs",
+    )
+    simplefin_token_parser = simplefin_commands.add_parser(
+        "token",
+        help="create and print a one-time SimpleFIN setup token",
+    )
+    simplefin_token_parser.add_argument(
+        "--public-base-url",
+        default=None,
+        help="public origin used in the claim URL",
     )
 
     return parser
@@ -365,7 +411,10 @@ def _validate_config(paths) -> int:
 
 def _list_accounts():
     from core.account_config import load_accounts
+    from core.db import init_db
+    from core.services.balance_service import get_balance
 
+    init_db()
     accounts = load_accounts()
     if not accounts:
         print("No account mappings configured.")
@@ -377,6 +426,9 @@ def _list_accounts():
         "Bank",
         "Account",
         "Sure account ID",
+        "Balance",
+        "Balance date",
+        "Balance source",
     )
     rows = [
         (
@@ -384,9 +436,13 @@ def _list_accounts():
             account.account_id,
             account.bank_name,
             account.account_name,
-            account.sure_account_id,
+            account.sure_account_id or "-",
+            format(balance.amount, "f") if balance.amount is not None else "-",
+            balance.as_of.isoformat() if balance.as_of else "-",
+            balance.source,
         )
         for account in accounts
+        for balance in [get_balance(account.account_ref)]
     ]
     widths = [
         max(len(headings[index]), *(len(row[index]) for row in rows))
@@ -413,6 +469,33 @@ def _run_web(args):
     uvicorn.run(app, host=host, port=args.port)
 
 
+def _run_simplefin(args, data_directory):
+    from sure_sync.simplefin_server import (
+        create_setup_token,
+        serve_simplefin,
+    )
+
+    port = getattr(args, "port", None)
+    if port is None:
+        port = int(os.environ.get("SIMPLEFIN_PORT", DEFAULT_SIMPLEFIN_PORT))
+    public_base_url = (
+        args.public_base_url
+        or os.environ.get("SIMPLEFIN_PUBLIC_BASE_URL")
+        or f"http://127.0.0.1:{port}"
+    )
+
+    if args.simplefin_command == "token":
+        print(create_setup_token(data_directory, public_base_url))
+        return 0
+
+    host = args.host or os.environ.get(
+        "SIMPLEFIN_BIND_ADDRESS",
+        DEFAULT_SIMPLEFIN_BIND_ADDRESS,
+    )
+    serve_simplefin(data_directory, public_base_url, host, port)
+    return 0
+
+
 def _dispatch(args, paths) -> int:
     if args.command == "config":
         return _validate_config(paths)
@@ -435,6 +518,9 @@ def _dispatch(args, paths) -> int:
     if args.command == "web":
         _run_web(args)
         return 0
+
+    if args.command == "simplefin":
+        return _run_simplefin(args, paths["data"])
 
     raise ValueError(f"Unknown command: {args.command}")
 

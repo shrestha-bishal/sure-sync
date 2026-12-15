@@ -1,9 +1,13 @@
+import base64
 import contextlib
 import io
 import os
 import tempfile
 import unittest
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from dotenv import dotenv_values
@@ -27,6 +31,80 @@ class CliTests(unittest.TestCase):
         self.assertTrue(dry_run_args.dry_run)
         self.assertTrue(watch_args.transactions)
         self.assertTrue(watch_args.accounts)
+
+    def test_simplefin_commands_accept_server_configuration(self):
+        serve_args = cli.build_parser().parse_args([
+            "simplefin",
+            "serve",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "9001",
+            "--public-base-url",
+            "http://host.docker.internal:9001",
+        ])
+        token_args = cli.build_parser().parse_args([
+            "simplefin",
+            "token",
+            "--public-base-url",
+            "http://host.docker.internal:9001",
+        ])
+
+        self.assertEqual(serve_args.simplefin_command, "serve")
+        self.assertEqual(serve_args.host, "0.0.0.0")
+        self.assertEqual(serve_args.port, 9001)
+        self.assertEqual(
+            serve_args.public_base_url,
+            "http://host.docker.internal:9001",
+        )
+        self.assertEqual(token_args.simplefin_command, "token")
+
+    def test_simplefin_token_command_persists_and_prints_setup_token(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_directory = Path(temporary_directory) / "data"
+            args = cli.build_parser().parse_args(["simplefin", "token"])
+
+            with (
+                patch.dict(
+                    os.environ,
+                    {
+                        "SIMPLEFIN_PUBLIC_BASE_URL":
+                            "http://host.docker.internal:9001",
+                    },
+                    clear=True,
+                ),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+            ):
+                result = cli._run_simplefin(args, data_directory)
+
+            self.assertEqual(result, 0)
+            setup_url = base64.b64decode(
+                output.getvalue().strip()
+            ).decode("utf-8")
+            self.assertTrue(
+                setup_url.startswith(
+                    "http://host.docker.internal:9001/simplefin/claim/"
+                )
+            )
+            self.assertTrue((data_directory / "simplefin-state.json").is_file())
+
+    def test_simplefin_serve_uses_default_and_configured_network_settings(self):
+        args = cli.build_parser().parse_args(["simplefin", "serve"])
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch(
+                "sure_sync.simplefin_server.serve_simplefin"
+            ) as serve_simplefin,
+        ):
+            result = cli._run_simplefin(args, Path("data"))
+
+        self.assertEqual(result, 0)
+        serve_simplefin.assert_called_once_with(
+            Path("data"),
+            "http://127.0.0.1:9001",
+            "127.0.0.1",
+            9001,
+        )
 
     def test_remembered_home_is_used_when_no_home_option_is_given(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -214,6 +292,15 @@ class CliTests(unittest.TestCase):
 
             with (
                 patch.object(account_config, "CONFIG_PATH", str(config_path)),
+                patch("core.db.init_db"),
+                patch(
+                    "core.services.balance_service.get_balance",
+                    return_value=SimpleNamespace(
+                        amount=Decimal("125.50"),
+                        as_of=date(2026, 6, 30),
+                        source="estimated",
+                    ),
+                ),
                 contextlib.redirect_stdout(io.StringIO()) as output,
             ):
                 cli._list_accounts()
@@ -223,6 +310,10 @@ class CliTests(unittest.TestCase):
             self.assertIn("Account number", rendered)
             self.assertIn("bank-01", rendered)
             self.assertIn("acct-1234", rendered)
+            self.assertIn("Balance", rendered)
+            self.assertIn("125.50", rendered)
+            self.assertIn("2026-06-30", rendered)
+            self.assertIn("estimated", rendered)
             self.assertNotIn("bank-01:acct-1234", rendered)
 
     def test_config_validate_checks_mapping_against_sure_accounts(self):

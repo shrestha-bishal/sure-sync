@@ -14,7 +14,6 @@ from core.helpers.logger import (
 )
 from core.config import CONSUME_PATH, PROCESSED_DIR, FAILED_DIR, API_URL, API_KEY, DATA_PATH
 from core.db import init_db
-from core.services.transaction_service import truncate_transactions
 from core.clients.api_client import ApiClient
 from core.models.stats import AppStats
 from core.services.account_service import get_account_sync, get_accounts
@@ -34,7 +33,9 @@ def _account_overview(api_client, mappings, valid_mappings):
         ref = account_ref(mapping.bank_id, mapping.account_id)
         is_valid = ref in valid_mappings
         latest_transaction = "Unavailable"
-        if is_valid:
+        if mapping.delivery_mode == "simplefin":
+            latest_transaction = "Provided by SimpleFIN"
+        elif is_valid:
             try:
                 response = api_client.get_transactions(
                     params={"account_id": mapping.sure_account_id}
@@ -65,10 +66,18 @@ def _account_overview(api_client, mappings, valid_mappings):
                 f"{mapping.bank_name} "
                 f"{mask_identifier(mapping.account_id)}"
             ),
-            "sure_account": mask_identifier(mapping.sure_account_id),
+            "sure_account": (
+                "SimpleFIN"
+                if mapping.delivery_mode == "simplefin"
+                else mask_identifier(mapping.sure_account_id)
+            ),
             "latest_transaction": latest_transaction,
             "last_activity": last_activity,
-            "mapping": "Valid" if is_valid else "Invalid",
+            "mapping": (
+                "SimpleFIN"
+                if mapping.delivery_mode == "simplefin"
+                else "Valid" if is_valid else "Invalid"
+            ),
         })
     return rows
 
@@ -81,10 +90,6 @@ def run_worker(
 ):
     if dry_run and watch:
         raise ValueError("Dry run is only supported by worker process")
-    if not API_URL:
-        raise ValueError("API_URL environment variable is not set")
-    if not API_KEY:
-        raise ValueError("API_KEY environment variable is not set")
 
     dashboard = None
     if (
@@ -111,7 +116,7 @@ def run_worker(
 
 def _run_worker(watch, show_transactions, show_accounts, dry_run, dashboard):
     log("App started")
-    log("API config validated")
+    log("Worker configuration loaded")
 
     if dry_run:
         if not os.path.isdir(CONSUME_PATH):
@@ -129,29 +134,44 @@ def _run_worker(watch, show_transactions, show_accounts, dry_run, dashboard):
     log(f"Failed directory    : {FAILED_DIR}")
 
     parser = Parser()
-    api_client = ApiClient(base_url=API_URL, api_key=API_KEY)
-    if show_transactions:
-        api_client.transaction_client.log_transaction_details = False
-
     if not dry_run:
         init_db()
-        truncate_transactions()
-
-    log("Fetching Sure account information")
-    sure_accounts = api_client.get_accounts()
-    sure_account_ids = {str(account["id"]) for account in sure_accounts}
-    log(f"Found {len(sure_accounts)} Sure accounts")
 
     log("Retrieving mapped accounts")
     account_mappings = get_accounts()
     log(f"Found {len(account_mappings)} account mappings")
+    push_mappings = [
+        mapping
+        for mapping in account_mappings
+        if mapping.delivery_mode == "push"
+    ]
 
-    log("Validating account mappings against Sure accounts")
+    api_client = None
+    sure_account_ids = set()
+    if push_mappings:
+        if not API_URL:
+            raise ValueError("API_URL environment variable is not set")
+        if not API_KEY:
+            raise ValueError("API_KEY environment variable is not set")
+        api_client = ApiClient(base_url=API_URL, api_key=API_KEY)
+        if show_transactions:
+            api_client.transaction_client.log_transaction_details = False
+        log("Fetching Sure account information")
+        sure_accounts = api_client.get_accounts()
+        sure_account_ids = {str(account["id"]) for account in sure_accounts}
+        log(f"Found {len(sure_accounts)} Sure accounts")
+    elif account_mappings:
+        log("No Push accounts configured; Sure API is not required")
+
+    log("Validating account mappings")
     valid_mappings = {}
     invalid_mappings = []
 
     for mapping in account_mappings:
         key = account_ref(mapping.bank_id, mapping.account_id)
+        if mapping.delivery_mode == "simplefin":
+            valid_mappings[key] = mapping
+            continue
         if mapping.sure_account_id in sure_account_ids:
             valid_mappings[key] = mapping
         else:

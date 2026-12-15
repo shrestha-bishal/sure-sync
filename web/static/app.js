@@ -2,6 +2,7 @@ const pollingInterval = 3000
 let editingAccountRef = null;
 let editingAccountCsvTemplate = null;
 let editingSureAccountId = null;
+let editingOpeningBalance = null;
 let csvTemplateBeingEdited = null;
 let csvTemplateSettingsLoad = Promise.resolve();
 let csvWizardFile = null;
@@ -54,13 +55,8 @@ async function updateStats() {
     }
 }
 
-let lastFetchedDate = null;
-const seenTransactions = new Set();
-
-let total = 0;
-let success = 0;
-let failed = 0;
-let duplicate = 0;
+let transactionCursor = null;
+let loadingTransactions = false;
 let activeUploadFilter = 'all';
 const uploadFilterLabels = {
     all: 'All uploads',
@@ -95,13 +91,89 @@ function applyUploadFilter() {
     });
 }
 
-async function loadTransactions(shouldAnimate) {
-    try {
-        let url = '/api/transactions';
+function updateTransactionRow(tx, shouldAnimate) {
+    const tbody = document.getElementById('uploads-tbody');
+    let row = [...tbody.querySelectorAll('tr[data-transaction-id]')]
+        .find(existing => existing.dataset.transactionId === String(tx.id));
+    const isNew = !row;
 
-        if (lastFetchedDate) {
-            url += `?start_date=${encodeURIComponent(lastFetchedDate)}`;
-        }
+    if (isNew) {
+        row = document.createElement('tr');
+    }
+
+    let statusClass = '';
+    let iconStatus = 'pending';
+    let icon = '';
+
+    if (tx.delivery_status === 'sent') {
+        statusClass = 'success-row';
+        icon = 'fa-circle-check';
+        iconStatus = 'success';
+    } else if (tx.delivery_status === 'duplicate') {
+        statusClass = 'duplicate-row';
+        icon = 'fa-circle-xmark';
+        iconStatus = 'duplicate';
+    } else if (tx.delivery_status === 'failed') {
+        statusClass = 'failed-row';
+        icon = 'fa-circle-xmark';
+        iconStatus = 'failed';
+    } else if (tx.delivery_mode === 'simplefin') {
+        statusClass = 'simplefin-row';
+        icon = 'fa-cloud-arrow-up';
+        iconStatus = 'available';
+    } else {
+        statusClass = 'pending-row';
+        icon = 'fa-clock';
+    }
+
+    row.className = statusClass;
+    row.dataset.transactionId = String(tx.id);
+    row.dataset.status = iconStatus;
+    if (isNew && shouldAnimate) {
+        row.classList.add('new-row');
+    }
+
+    const amount = new Intl.NumberFormat('en-AU', {
+        style: 'currency',
+        currency: 'AUD'
+    }).format(tx.amount);
+
+    row.innerHTML = `
+        <td>${tx.date}</td>
+        <td>${tx.description}</td>
+        <td>${amount}</td>
+        <td>${mapped_accounts.find(a => a.account_ref === tx.account_ref)?.name || 'Unknown'}</td>
+        <td class="status ${iconStatus}" title="${tx.message || tx.delivery_status || 'Available via SimpleFIN'}">
+            <i class="fa-solid ${icon}"></i>
+        </td>
+    `;
+
+    if (isNew) {
+        tbody.prepend(row);
+    }
+}
+
+function updateTransactionCounts() {
+    const rows = [...document.querySelectorAll(
+        '#uploads-tbody tr[data-transaction-id]'
+    )];
+    document.getElementById('uploads-total').innerText = rows.length;
+    document.getElementById('uploads-success').innerText =
+        rows.filter(row => row.dataset.status === 'success').length;
+    document.getElementById('uploads-failed').innerText =
+        rows.filter(row => row.dataset.status === 'failed').length;
+    document.getElementById('uploads-duplicate').innerText =
+        rows.filter(row => row.dataset.status === 'duplicate').length;
+}
+
+async function loadTransactions(shouldAnimate) {
+    if (loadingTransactions) return;
+    loadingTransactions = true;
+
+    try {
+        const url = transactionCursor
+            ? `/api/transactions/updates?since=${encodeURIComponent(transactionCursor)}`
+            : '/api/transactions/snapshot';
 
         const response = await fetch(url);
 
@@ -109,83 +181,24 @@ async function loadTransactions(shouldAnimate) {
             throw new Error(`HTTP error! status: ${response.status}`);
 
         const data = await response.json();
+        if (!Array.isArray(data.transactions) || !data.cursor) {
+            throw new Error('Invalid transaction update response');
+        }
 
-        if (!data.length) return;
-
-        const tbody = document.getElementById('uploads-tbody');
-
-        for (let i = 0; i < data.length; i++) {
-            const tx = data[i];
-
-            if (seenTransactions.has(tx.id)) continue;
-            seenTransactions.add(tx.id);
-
-            let statusClass = '';
-            let iconStatus = 'failed';
-            let icon = '';
-
-            if (tx.is_successful && !tx.is_duplicate) {
-                statusClass = 'success-row';
-                icon = 'fa-circle-check';
-                iconStatus = 'success';
-                success++;
-            } else if (tx.is_duplicate) {
-                statusClass = 'duplicate-row';
-                icon = 'fa-circle-xmark';
-                iconStatus = 'duplicate';
-                duplicate++;
-            } else if (tx.is_failed) {
-                statusClass = 'failed-row';
-                icon = 'fa-circle-xmark';
-                iconStatus = 'failed';
-                failed++;
-            }
-
-            const row = document.createElement('tr');
-            row.classList.add(statusClass);
-            row.dataset.status = iconStatus;
-            if (shouldAnimate) {
-                row.classList.add('new-row');
-            }
-
-            const amount = new Intl.NumberFormat('en-AU', {
-                style: 'currency',
-                currency: 'AUD'
-            }).format(tx.amount);
-
-            row.innerHTML = `
-                <td>${tx.date}</td>
-                <td>${tx.description}</td>
-                <td>${amount}</td>
-                <td>${mapped_accounts.find(a => a.account_ref === tx.account_ref)?.name || 'Unknown'}</td>
-                <td class="status ${iconStatus}" title="${tx.message || ''}">
-                    <i class="fa-solid ${icon}"></i>
-                </td>
-            `;
-
-            tbody.prepend(row);
-            applyUploadFilter();
-
-            total++;
-
+        for (const tx of data.transactions) {
+            updateTransactionRow(tx, shouldAnimate);
             if (shouldAnimate) {
                 await new Promise(r => setTimeout(r, 120));
             }
         }
 
-        document.getElementById('uploads-total').innerText = total;
-        document.getElementById('uploads-success').innerText = success;
-        document.getElementById('uploads-failed').innerText = failed;
-        document.getElementById('uploads-duplicate').innerText = duplicate;
-
-        const newest = data.reduce((max, tx) => {
-            return tx.created_at > max ? tx.created_at : max;
-        }, lastFetchedDate || data[0].created_at);
-
-        lastFetchedDate = newest;
-
+        transactionCursor = data.cursor;
+        applyUploadFilter();
+        updateTransactionCounts();
     } catch (error) {
         console.error('Failed to load transactions', error);
+    } finally {
+        loadingTransactions = false;
     }
 }
 
@@ -194,6 +207,10 @@ async function saveAccount() {
     const formData = new FormData(form);
 
     const data = Object.fromEntries(formData.entries());
+    data.opening_balance = editingOpeningBalance;
+    if (data.delivery_mode === "simplefin") {
+        data.sure_account_id = null;
+    }
     const csvImportEnabled = form.elements.csv_import_enabled.checked;
     const csvTemplate = String(data.csv_import_template || '').trim();
     const csvFilenamePattern = String(data.csv_import_filename_pattern || '').trim();
@@ -339,6 +356,10 @@ function buildCsvTemplateSettings(templateName, filenamePattern, accountData) {
         ...(template.columns || {}),
         date: dateColumn,
         description: descriptionColumn,
+        balance: document
+            .getElementById('csv-editor-column-balance')
+            .value
+            .trim() || null,
         account: document
             .getElementById('csv-editor-column-account')
             .value
@@ -794,13 +815,16 @@ async function loadCsvWizardOptions() {
     csvWizardTemplates = templateData.templates || {};
     const sureAccountsById = new Map();
     const configuredAccounts = await accountsResponse.json();
+    const pushAccounts = configuredAccounts.filter(
+        account => account.delivery_mode === "push"
+    );
     csvWizardFilenamePatternsByAccountRef = new Map(
-        configuredAccounts.map(account => [
+        pushAccounts.map(account => [
             account.account_ref,
             account.csv_import?.filename_pattern || ''
         ])
     );
-    configuredAccounts.forEach(account => {
+    pushAccounts.forEach(account => {
         const sureAccountId = String(account.sure_account_id);
         if (sureAccountsById.has(sureAccountId)) return;
         const sureAccount = (allSureAccounts || []).find(
@@ -881,6 +905,10 @@ function autoMatchCsvColumns(headers) {
             'amount', 'transaction amount', 'net amount', 'gross amount',
             'total', 'value'
         ],
+        balance: [
+            'balance', 'ledger balance', 'closing balance', 'current balance',
+            'available balance', 'running balance'
+        ],
         debit: ['debit', 'debit amount', 'withdrawal', 'withdrawals', 'money out'],
         credit: ['credit', 'credit amount', 'deposit', 'deposits', 'money in']
     };
@@ -951,6 +979,11 @@ function populateCsvColumnSelects(preferred = {}) {
     setCsvSelectValue(
         document.getElementById('csv-column-account'),
         selectValue('account'),
+        true
+    );
+    setCsvSelectValue(
+        document.getElementById('csv-column-balance'),
+        selectValue('balance'),
         true
     );
     setCsvSelectValue(
@@ -1100,7 +1133,8 @@ async function validateCsvWizardImport(
         columns: {
             date: document.getElementById('csv-column-date').value,
             description: document.getElementById('csv-column-description').value,
-            account: accountColumn || null
+            account: accountColumn || null,
+            balance: document.getElementById('csv-column-balance').value || null
         },
         amount: {
             column: document.getElementById('csv-column-amount').value,
@@ -1183,6 +1217,7 @@ async function refreshCsvPreview() {
         date: document.getElementById('csv-column-date').value,
         description: document.getElementById('csv-column-description').value,
         account: document.getElementById('csv-column-account').value,
+        balance: document.getElementById('csv-column-balance').value,
         amount: document.getElementById('csv-column-amount').value
     } : {};
     const params = new URLSearchParams({
@@ -1276,6 +1311,7 @@ async function loadCsvTemplate(name) {
         date: columns.date,
         description: columns.description,
         account: columns.account,
+        balance: columns.balance,
         amount: amount.column
     });
 
@@ -1338,7 +1374,8 @@ async function submitCsvImport(event) {
         const columns = {
             date: document.getElementById('csv-column-date').value,
             description: document.getElementById('csv-column-description').value,
-            account: accountColumn || null
+            account: accountColumn || null,
+            balance: document.getElementById('csv-column-balance').value || null
         };
         const amount = {
             column: document.getElementById('csv-column-amount').value,
@@ -1408,11 +1445,23 @@ function openModal() {
     editingAccountRef = null;
     editingAccountCsvTemplate = null;
     editingSureAccountId = null;
+    editingOpeningBalance = null;
     document.getElementById("modal").style.display = "flex";
     document.getElementById("account-modal-title").innerText = "Add Account";
     document.getElementById("accountForm").reset();
     populateSureAccounts();
+    updateDeliveryModeFields();
     updateCsvAccountFields();
+}
+
+function updateDeliveryModeFields() {
+    const form = document.getElementById("accountForm");
+    const isSimplefin = form.elements.delivery_mode.value === "simplefin";
+    const sureAccountField = document.getElementById("sure-account-field");
+    const sureAccountControl = form.elements.sure_account_id;
+
+    sureAccountField.hidden = isSimplefin;
+    sureAccountControl.required = !isSimplefin;
 }
 
 function closeModal() {
@@ -1469,6 +1518,7 @@ function clearCsvTemplateEditorSettings() {
     document.getElementById('csv-editor-column-description').value = '';
     document.getElementById('csv-editor-column-amount').value = '';
     document.getElementById('csv-editor-column-account').value = '';
+    document.getElementById('csv-editor-column-balance').value = '';
     populateCsvCurrencySelect('csv-editor-currency');
     document.getElementById('csv-template-editor-error').hidden = true;
 }
@@ -1538,6 +1588,8 @@ async function loadCsvTemplateEditorSettings() {
         );
         document.getElementById('csv-editor-column-account').value =
             columns.account || '';
+        document.getElementById('csv-editor-column-balance').value =
+            columns.balance || '';
     } catch (editorError) {
         error.textContent = editorError.message || 'Unable to open CSV template editor.';
         error.hidden = false;
@@ -1579,6 +1631,7 @@ async function editAccount(id) {
     editingAccountRef = id;
     editingSureAccountId = account.sure_account_id;
     editingAccountCsvTemplate = account.csv_import?.template || null;
+    editingOpeningBalance = account.opening_balance || null;
 
     const form = document.getElementById("accountForm");
     populateSureAccounts(account.sure_account_id);
@@ -1586,11 +1639,13 @@ async function editAccount(id) {
     form.bank_id.value = account.bank_id || "";
     form.account_name.value = account.account_name || "";
     form.account_id.value = account.account_id || "";
+    form.delivery_mode.value = account.delivery_mode || "push";
     form.notes.value = account.notes || "";
     form.csv_import_template.value = account.csv_import?.template || "";
     form.csv_import_filename_pattern.value =
         account.csv_import?.filename_pattern || "";
     form.elements.csv_import_enabled.checked = Boolean(account.csv_import);
+    updateDeliveryModeFields();
     updateCsvAccountFields();
 
     document.querySelector(".modal-header").innerText = "Edit Account";

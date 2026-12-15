@@ -620,7 +620,7 @@ body {
     display: flex;
     align-items: center;
     gap: 10px;
-    margin: 4px 0 16px;
+    margin: 12px 0 16px;
     color: #374151;
     font-size: 14px;
     font-weight: 600;
@@ -630,6 +630,40 @@ body {
     width: auto;
     margin: 0;
     accent-color: #4f46e5;
+}
+
+.account-details-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.account-details-grid label {
+    display: grid;
+    gap: 6px;
+    color: #374151;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.account-details-full-row {
+    grid-column: 1 / -1;
+}
+
+.account-details-grid input,
+.account-details-grid select {
+    width: 100%;
+    margin: 0;
+    box-sizing: border-box;
+}
+
+.account-notes-field {
+    display: grid;
+    gap: 6px;
+    margin-top: 12px;
+    color: #374151;
+    font-size: 13px;
+    font-weight: 600;
 }
 
 .csv-template-editor-grid label {
@@ -1320,6 +1354,11 @@ body {
     color: #f59e0b;
 }
 
+.status.pending i,
+.status.available i {
+    color: #6b7280;
+}
+
 /* Amount emphasis */
 .uploads-table td:nth-child(3) {
     font-weight: 700;
@@ -1600,6 +1639,10 @@ body {
     }
 
     .csv-template-editor-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .account-details-grid {
         grid-template-columns: 1fr;
     }
 

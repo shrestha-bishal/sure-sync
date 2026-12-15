@@ -26,6 +26,7 @@ from web.routes.api import (
     router as api_router,
 )
 from core.services.account_service import get_accounts
+from core.services.balance_service import get_balance
 from core.db import init_db
 from datetime import datetime
 from requests.exceptions import RequestException
@@ -244,12 +245,17 @@ def home(request: Request):
         )
         for account in sure_accounts
     }
-    filtered_accounts = accounts if sure_api_error else [
+    push_accounts = [
+        account for account in accounts
+        if account.delivery_mode == "push"
+    ]
+    filtered_accounts = push_accounts if sure_api_error else [
         account
-        for account in accounts
+        for account in push_accounts
         if account.sure_account_id in sure_account_ids
     ]
     recent_transactions = {}
+    dashboard_accounts = accounts
     mapped_accounts = [
         {
             "account_ref": a.account_ref,
@@ -258,6 +264,33 @@ def home(request: Request):
         }
         for a in accounts
     ]
+    account_balances = {}
+    for account in accounts:
+        try:
+            balance = get_balance(account.account_ref)
+            account_balances[account.account_ref] = {
+                "amount": (
+                    format(balance.amount, "f")
+                    if balance.amount is not None
+                    else None
+                ),
+                "as_of": (
+                    balance.as_of.isoformat()
+                    if balance.as_of is not None
+                    else None
+                ),
+                "source": balance.source,
+            }
+        except Exception:
+            logger.exception(
+                "Unable to load balance for account %s",
+                account.account_ref,
+            )
+            account_balances[account.account_ref] = {
+                "amount": None,
+                "as_of": None,
+                "source": "unknown",
+            }
     for account in filtered_accounts:
         if sure_api_error:
             recent_transactions[account.sure_account_id] = "Unavailable"
@@ -292,7 +325,8 @@ def home(request: Request):
         name="index.html",
         context={
             "sure_accounts": sure_accounts,
-            "filtered_accounts": filtered_accounts,
+            "filtered_accounts": dashboard_accounts,
+            "account_balances": account_balances,
             "recent_transactions": recent_transactions,
             "mapped_accounts": mapped_accounts,
             "sure_account_names": sure_account_names,
@@ -319,10 +353,11 @@ def accounts(request: Request):
         for account in sure_accounts
     }
     for account in accounts:
-        sure_account_names.setdefault(
-            account.sure_account_id,
-            "Sure account unavailable",
-        )
+        if account.delivery_mode == "push":
+            sure_account_names.setdefault(
+                account.sure_account_id,
+                "Sure account unavailable",
+            )
     return templates.TemplateResponse(
         request=request,
         name="accounts.html",

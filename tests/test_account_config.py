@@ -3,6 +3,9 @@ import errno
 import os
 import tempfile
 import unittest
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi import HTTPException
@@ -172,6 +175,52 @@ class AccountConfigTests(unittest.TestCase):
         account_config.save_accounts([loaded[0].model_copy(update={"csv_import": None})])
         self.assertIsNone(account_config.load_accounts()[0].csv_import)
 
+    def test_delivery_mode_defaults_to_push_and_round_trips(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+        )
+
+        account_config.save_accounts([account])
+        self.assertEqual(account_config.load_accounts()[0].delivery_mode, "push")
+
+        simplefin_account = account.model_copy(
+            update={"delivery_mode": "simplefin"}
+        )
+        account_config.save_accounts([simplefin_account])
+        self.assertEqual(
+            account_config.load_accounts()[0].delivery_mode,
+            "simplefin",
+        )
+
+    def test_existing_yaml_without_delivery_mode_defaults_to_push(self):
+        with open(self.config_path, "w", encoding="utf-8") as config_file:
+            yaml.safe_dump(
+                {
+                    "accounts": [{
+                        "sure_account_id": "42",
+                        "bank_name": "Example Bank",
+                        "account_id": "123456789",
+                        "account_name": "Everyday",
+                    }]
+                },
+                config_file,
+            )
+
+        self.assertEqual(account_config.load_accounts()[0].delivery_mode, "push")
+
+    def test_invalid_delivery_mode_is_rejected(self):
+        with self.assertRaises(ValueError):
+            Account(
+                sure_account_id="42",
+                bank_name="Example Bank",
+                account_id="123456789",
+                account_name="Everyday",
+                delivery_mode="sync",
+            )
+
     def test_account_csv_import_filename_patterns_must_be_unique(self):
         accounts = [
             Account(
@@ -232,6 +281,51 @@ class AccountConfigTests(unittest.TestCase):
         with open(self.config_path, "r", encoding="utf-8") as config_file:
             saved_config = yaml.safe_load(config_file)
         self.assertEqual(saved_config["csv_templates"], csv_templates)
+
+    def test_opening_balance_survives_account_config_round_trip(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            opening_balance={
+                "amount": "-1250.75",
+                "date": "2026-06-30",
+            },
+        )
+
+        account_config.save_accounts([account])
+        loaded = account_config.load_accounts()[0]
+
+        self.assertEqual(loaded.opening_balance.amount, Decimal("-1250.75"))
+        self.assertEqual(loaded.opening_balance.date, date(2026, 6, 30))
+
+    def test_saving_csv_account_preserves_opening_balance(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            csv_import={
+                "template": "checking",
+                "filename_pattern": "checking-*.csv",
+            },
+            opening_balance={
+                "amount": "500.00",
+                "date": "2026-06-30",
+            },
+        )
+
+        account_config.save_account_with_csv_template(
+            account,
+            previous_account_ref=None,
+            template_name="checking",
+            template={"delimiter": ","},
+        )
+
+        loaded = account_config.load_accounts()[0]
+        self.assertEqual(loaded.opening_balance.amount, Decimal("500.00"))
+        self.assertEqual(loaded.opening_balance.date, date(2026, 6, 30))
 
     def test_saving_csv_templates_preserves_account_config(self):
         account = Account(
@@ -371,6 +465,14 @@ class AccountConfigTests(unittest.TestCase):
     def test_dashboard_and_mapping_editor_render_without_sure(self):
         from web import app as web_app
 
+        account_config.save_accounts([
+            Account(
+                bank_name="Example Bank",
+                account_id="simplefin-1234",
+                account_name="SimpleFIN Checking",
+                delivery_mode="simplefin",
+            )
+        ])
         request = Request({
             "type": "http",
             "http_version": "1.1",
@@ -384,13 +486,25 @@ class AccountConfigTests(unittest.TestCase):
             "client": ("testclient", 123),
         })
 
-        with patch.object(web_app, "api_client", None):
+        with (
+            patch.object(web_app, "api_client", None),
+            patch(
+                "web.app.get_balance",
+                return_value=SimpleNamespace(
+                    amount=Decimal("25.00"),
+                    as_of=date(2026, 6, 30),
+                    source="estimated",
+                ),
+            ),
+        ):
             dashboard = web_app.home(request)
             settings = web_app.accounts(request)
 
         self.assertIn("Sure API is not configured", dashboard.body.decode())
+        self.assertIn("25.00 · 2026-06-30 · estimated", dashboard.body.decode())
         self.assertIn('name="sure_account_id"', settings.body.decode())
         self.assertIn('type="text"', settings.body.decode())
+        self.assertIn('name="delivery_mode"', settings.body.decode())
 
     def test_dashboard_displays_sure_account_name(self):
         from unittest.mock import Mock
@@ -449,20 +563,87 @@ class AccountConfigTests(unittest.TestCase):
         with test_engine.connect() as connection:
             sync = connection.execute(
                 text(
-                    'SELECT account_ref, last_synced_at FROM "accountsync"'
+                    'SELECT account_ref, last_synced_at FROM "account_sync"'
                 )
             ).one()
             transaction = connection.execute(
                 text(
-                    'SELECT account_ref, description, amount FROM "transaction"'
+                    'SELECT account_ref, description, amount, source_format, '
+                    'delivery_mode, delivery_status FROM "transactions"'
                 )
             ).one()
+        self.assertNotIn("accountsync", tables)
+        self.assertNotIn("transaction", tables)
+        self.assertIn("account_sync", tables)
+        self.assertIn("transactions", tables)
         self.assertEqual(sync.account_ref, ":123456789")
         self.assertTrue(str(sync.last_synced_at).startswith("2024-01-02"))
         self.assertEqual(transaction.account_ref, ":123456789")
         self.assertEqual(transaction.description, "Coffee")
-        self.assertEqual(transaction.amount, 4.5)
+        self.assertEqual(transaction.amount, "-4.5")
+        self.assertEqual(transaction.source_format, "legacy")
+        self.assertEqual(transaction.delivery_mode, "push")
+        self.assertEqual(transaction.delivery_status, "sent")
         self.assertEqual(account_config.load_accounts()[0].sure_account_id, "42")
+
+    def test_existing_new_tables_merge_and_remove_legacy_tables(self):
+        test_engine = self._create_legacy_engine(
+            accounts=[self._legacy_account(7, "42")],
+            syncs=[self._legacy_sync(1, 7)],
+            transactions=[self._legacy_transaction(2, 7)],
+        )
+        db.SQLModel.metadata.create_all(test_engine)
+        with test_engine.begin() as connection:
+            connection.execute(
+                db.AccountSync.__table__.insert(),
+                {
+                    "account_ref": ":123456789",
+                    "last_synced_at": datetime(2024, 1, 3, tzinfo=timezone.utc),
+                    "created_at": datetime(2024, 1, 1, tzinfo=timezone.utc),
+                },
+            )
+            connection.execute(
+                db.Transaction.__table__.insert(),
+                {
+                    "account_ref": ":123456789",
+                    "source_format": "csv",
+                    "source_transaction_id": None,
+                    "fingerprint": "v1:existing",
+                    "date": "2024-01-03",
+                    "description": "Salary",
+                    "amount": "20.00",
+                    "currency": "AUD",
+                    "payee": None,
+                    "is_pending": False,
+                    "delivery_mode": "simplefin",
+                    "delivery_status": None,
+                    "external_id": None,
+                    "message": None,
+                    "created_at": datetime(2024, 1, 3, tzinfo=timezone.utc),
+                    "last_attempt_at": None,
+                },
+            )
+
+        self._migrate(test_engine)
+
+        tables = set(inspect(test_engine).get_table_names())
+        self.assertNotIn("accountsync", tables)
+        self.assertNotIn("transaction", tables)
+        with test_engine.connect() as connection:
+            transactions = connection.execute(
+                text(
+                    'SELECT description FROM "transactions" ORDER BY description'
+                )
+            ).scalars().all()
+            last_synced_at = connection.execute(
+                text(
+                    'SELECT last_synced_at FROM "account_sync" '
+                    'WHERE account_ref = :account_ref'
+                ),
+                {"account_ref": ":123456789"},
+            ).scalar_one()
+        self.assertEqual(transactions, ["Coffee", "Salary"])
+        self.assertTrue(str(last_synced_at).startswith("2024-01-03"))
 
     def test_orphaned_history_is_preserved_as_legacy_reference(self):
         test_engine = self._create_legacy_engine(
@@ -475,10 +656,10 @@ class AccountConfigTests(unittest.TestCase):
 
         with test_engine.connect() as connection:
             sync_ref = connection.execute(
-                text('SELECT account_ref FROM "accountsync"')
+                text('SELECT account_ref FROM "account_sync"')
             ).scalar_one()
             transaction_ref = connection.execute(
-                text('SELECT account_ref FROM "transaction"')
+                text('SELECT account_ref FROM "transactions"')
             ).scalar_one()
         self.assertEqual(sync_ref, "legacy-account-id:8")
         self.assertEqual(transaction_ref, "legacy-account-id:9")
@@ -519,7 +700,7 @@ class AccountConfigTests(unittest.TestCase):
         self.assertEqual(account_config.load_accounts(), [chosen_mapping])
         with test_engine.connect() as connection:
             refs = connection.execute(
-                text('SELECT account_ref FROM "accountsync" ORDER BY id')
+                text('SELECT account_ref FROM "account_sync" ORDER BY id')
             ).scalars().all()
         self.assertEqual(refs, [":123456789", ":123456789"])
 

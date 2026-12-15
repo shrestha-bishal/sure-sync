@@ -2,12 +2,15 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import yaml
 
 from core import account_config
+from core.models.account import Account
 from core.models.transaction import Transaction
 from worker.parsers.csv_parser import csv_metadata_path
 from worker.parsers.parser import Parser
@@ -112,6 +115,61 @@ class CsvParserTests(unittest.TestCase):
         self.assertEqual(transaction.nature, "expense")
         self.assertEqual(transaction.date, "2026-06-01")
         self.assertEqual(transaction.name, "Coffee")
+
+    def test_csv_balance_uses_newest_transaction_date_in_either_row_order(self):
+        template = self._template()
+        template["columns"]["balance"] = "Balance"
+        self._write_config({"checking": template})
+        rows = [
+            "01/06/2026,Coffee,-12.50,txn-1,123456,100.00\n",
+            "03/06/2026,Salary,50.00,txn-2,123456,137.50\n",
+            "02/06/2026,Tea,-2.00,txn-3,123456,102.00\n",
+        ]
+
+        for filename, ordered_rows in (
+            ("checking-oldest-first.csv", rows),
+            ("checking-newest-first.csv", list(reversed(rows))),
+        ):
+            path = os.path.join(self.temp_dir.name, filename)
+            with open(path, "w", encoding="utf-8", newline="") as csv_file:
+                csv_file.write(
+                    "Bank statement\n"
+                    "Posted Date,Description,Amount,Reference,Account Number,Balance\n"
+                    + "".join(ordered_rows)
+                )
+
+            transactions = Parser().parse(path)
+            balances = [
+                transaction
+                for transaction in transactions
+                if "account_balance" in transaction
+            ]
+
+            self.assertEqual(len(balances), 1)
+            self.assertEqual(balances[0]["account_balance"], Decimal("137.50"))
+            self.assertEqual(
+                balances[0]["balance_as_of"].isoformat(),
+                "2026-06-03",
+            )
+
+    def test_invalid_optional_csv_balance_does_not_block_transactions(self):
+        template = self._template()
+        template["columns"]["balance"] = "Balance"
+        self._write_config({"checking": template})
+        path = os.path.join(self.temp_dir.name, "checking-june.csv")
+        with open(path, "w", encoding="utf-8", newline="") as csv_file:
+            csv_file.write(
+                "Bank statement\n"
+                "Posted Date,Description,Amount,Reference,Account Number,Balance\n"
+                "01/06/2026,Coffee,-12.50,txn-1,123456,not-a-balance\n"
+            )
+
+        with patch("worker.parsers.csv_parser.logger.warning") as warning:
+            transactions = Parser().parse(path)
+
+        self.assertEqual(len(transactions), 1)
+        self.assertNotIn("account_balance", transactions[0])
+        warning.assert_called_once()
 
     def test_csv_without_account_column_uses_template_account(self):
         template = self._template()
@@ -276,14 +334,16 @@ class CsvParserTests(unittest.TestCase):
             Parser().parse(path)
 
     def test_worker_processes_template_account_and_cleans_metadata(self):
-        self._write_config({"checking": self._template()})
+        template = self._template()
+        template["columns"]["balance"] = "Balance"
+        self._write_config({"checking": template})
         path = os.path.join(self.temp_dir.name, "uploaded-checking.csv")
         with open(path, "w", encoding="utf-8", newline="") as csv_file:
             csv_file.write(
                 "Bank statement for June\n"
-                "Posted Date,Description,Amount,Reference,Account Number\n"
-                "01/06/2026,Coffee,-12.50,txn-1,123456\n"
-                "02/06/2026,Salary,1500.00,txn-2,123456\n"
+                "Posted Date,Description,Amount,Reference,Account Number,Balance\n"
+                "01/06/2026,Coffee,-12.50,txn-1,123456,987.50\n"
+                "02/06/2026,Salary,1500.00,txn-2,123456,2487.50\n"
             )
         metadata_path = csv_metadata_path(path)
         with open(metadata_path, "w", encoding="utf-8") as metadata_file:
@@ -294,7 +354,23 @@ class CsvParserTests(unittest.TestCase):
         api_client.create_transaction.return_value = SimpleNamespace(
             is_duplicate=False,
             is_successful=True,
+            message="created",
         )
+        api_client.find_unclaimed_transaction_id.return_value = None
+        stored_transactions = []
+
+        def store_transaction(**values):
+            transaction = SimpleNamespace(
+                id=len(stored_transactions) + 1,
+                delivery_mode=values["delivery_mode"],
+                delivery_status="pending",
+                date=values["date"],
+                amount=values["amount"],
+                description=values["description"],
+            )
+            stored_transactions.append(transaction)
+            return transaction, True
+
         archive_path = os.path.join(self.temp_dir.name, "processed.csv")
         processor = OFXProcessor(
             parser=Parser(),
@@ -311,21 +387,237 @@ class CsvParserTests(unittest.TestCase):
             patch(
                 "worker.processors.ofx_processor.archive_file",
                 return_value=archive_path,
+            ) as archive,
+            patch(
+                "worker.processors.ofx_processor.store_imported_transaction",
+                side_effect=store_transaction,
             ),
-            patch("worker.processors.ofx_processor.create_transaction") as create,
+            patch(
+                "worker.processors.ofx_processor.get_claimed_external_ids",
+                return_value=set(),
+            ),
+            patch(
+                "worker.processors.ofx_processor.save_bank_balance"
+            ) as save_balance,
+            patch("worker.processors.ofx_processor.update_delivery_result") as update,
             patch("worker.processors.ofx_processor.upsert_account_sync"),
             patch("worker.processors.ofx_processor.log"),
         ):
             processor.process(path)
 
-        self.assertEqual(create.call_count, 2)
+        self.assertEqual(api_client.create_transaction.call_count, 2)
         created_account_ids = {
-            call.args[1].account_id for call in create.call_args_list
+            call.kwargs["transaction"].account_id
+            for call in api_client.create_transaction.call_args_list
         }
         self.assertEqual(created_account_ids, {"sure-123"})
+        self.assertEqual(update.call_count, 2)
+        save_balance.assert_called_once_with(
+            "example-bank:123456",
+            Decimal("2487.50"),
+            date(2026, 6, 2),
+        )
+        self.assertEqual(
+            archive.call_args.args[4].strftime("%d%b%Y"),
+            "01Jun2026",
+        )
+        self.assertEqual(
+            archive.call_args.args[5].strftime("%d%b%Y"),
+            "02Jun2026",
+        )
         api_client.get_accounts.assert_not_called()
+        api_client.get_transactions_by_date.assert_called_once()
         self.assertTrue(os.path.isfile(archive_path))
         self.assertFalse(os.path.exists(metadata_path))
+
+    def test_worker_claims_existing_sure_match_once_for_repeated_rows(self):
+        self._write_config({"checking": self._template()})
+        path = os.path.join(self.temp_dir.name, "uploaded-checking.csv")
+        with open(path, "w", encoding="utf-8", newline="") as csv_file:
+            csv_file.write(
+                "Bank statement for June\n"
+                "Posted Date,Description,Amount,Reference,Account Number\n"
+                "01/06/2026,Coffee,-12.50,txn-1,123456\n"
+                "01/06/2026,Coffee,-12.50,txn-2,123456\n"
+                "01/06/2026,Coffee,-12.50,txn-3,123456\n"
+            )
+        with open(csv_metadata_path(path), "w", encoding="utf-8") as metadata_file:
+            json.dump({"csv_template": "checking"}, metadata_file)
+
+        api_client = Mock()
+        api_client.get_transactions_by_date.return_value = [{
+            "id": "sure-coffee-1",
+            "account_id": "sure-123",
+            "date": "2026-06-01",
+            "amount": "12.50",
+            "name": "Coffee",
+            "currency": "AUD",
+        }]
+        api_client.create_transaction.return_value = SimpleNamespace(
+            is_duplicate=False,
+            is_successful=True,
+            message="created",
+            external_id="sure-created-id",
+        )
+        from core.clients.transactions_client import TransactionsClient
+
+        api_client.find_unclaimed_transaction_id.side_effect = (
+            TransactionsClient.find_unclaimed_match_id
+        )
+
+        stored_transactions = []
+
+        def store_transaction(**values):
+            transaction = SimpleNamespace(
+                id=len(stored_transactions) + 1,
+                delivery_mode=values["delivery_mode"],
+                delivery_status="pending",
+                date=values["date"],
+                amount=values["amount"],
+                description=values["description"],
+            )
+            stored_transactions.append(transaction)
+            return transaction, True
+
+        archive_path = os.path.join(self.temp_dir.name, "processed.csv")
+        processor = OFXProcessor(
+            parser=Parser(),
+            api_client=api_client,
+            valid_mappings={
+                account.account_ref: account
+                for account in account_config.load_accounts()
+            },
+            stats=Mock(),
+        )
+        with (
+            patch("worker.processors.ofx_processor.move", side_effect=os.replace),
+            patch(
+                "worker.processors.ofx_processor.archive_file",
+                return_value=archive_path,
+            ),
+            patch(
+                "worker.processors.ofx_processor.store_imported_transaction",
+                side_effect=store_transaction,
+            ),
+            patch(
+                "worker.processors.ofx_processor.get_claimed_external_ids",
+                return_value=set(),
+            ),
+            patch(
+                "worker.processors.ofx_processor.update_delivery_result"
+            ) as update,
+            patch("worker.processors.ofx_processor.upsert_account_sync"),
+            patch("worker.processors.ofx_processor.log"),
+        ):
+            processor.process(path)
+
+        self.assertEqual(api_client.get_transactions_by_date.call_count, 1)
+        self.assertEqual(api_client.create_transaction.call_count, 2)
+        self.assertEqual(
+            [call.args[1] for call in update.call_args_list],
+            ["duplicate", "sent", "sent"],
+        )
+        self.assertEqual(
+            update.call_args_list[0].kwargs["external_id"],
+            "sure-coffee-1",
+        )
+        created_transactions = [
+            call.kwargs["transaction"]
+            for call in api_client.create_transaction.call_args_list
+        ]
+        self.assertTrue(
+            all(transaction.external_id and transaction.source == "sure-sync"
+                for transaction in created_transactions)
+        )
+
+    def test_worker_persists_simplefin_accounts_without_pushing(self):
+        template = self._template()
+        template["columns"]["balance"] = "Balance"
+        self._write_config({"checking": template})
+        path = os.path.join(self.temp_dir.name, "uploaded-checking.csv")
+        with open(path, "w", encoding="utf-8", newline="") as csv_file:
+            csv_file.write(
+                "Bank statement for June\n"
+                "Posted Date,Description,Amount,Reference,Account Number,Balance\n"
+                "01/06/2026,Coffee,-12.50,txn-1,123456,987.50\n"
+            )
+        with open(csv_metadata_path(path), "w", encoding="utf-8") as metadata_file:
+            json.dump({"csv_template": "checking"}, metadata_file)
+        mapping = account_config.load_accounts()[0].model_copy(
+            update={
+                "delivery_mode": "simplefin",
+                "sure_account_id": None,
+            }
+        )
+        archive_path = os.path.join(self.temp_dir.name, "processed.csv")
+        api_client = Mock()
+        processor = OFXProcessor(
+            parser=Parser(),
+            api_client=api_client,
+            valid_mappings={mapping.account_ref: mapping},
+            stats=Mock(),
+        )
+
+        store = Mock(return_value=(
+            SimpleNamespace(
+                id=1,
+                delivery_mode="simplefin",
+                delivery_status=None,
+                date="2026-06-01",
+                amount="-12.50",
+                description="Coffee",
+            ),
+            True,
+        ))
+        with (
+            patch("worker.processors.ofx_processor.move", side_effect=os.replace),
+            patch(
+                "worker.processors.ofx_processor.archive_file",
+                return_value=archive_path,
+            ),
+            patch(
+                "worker.processors.ofx_processor.store_imported_transaction",
+                store,
+            ),
+            patch(
+                "worker.processors.ofx_processor.save_bank_balance"
+            ) as save_balance,
+            patch("worker.processors.ofx_processor.upsert_account_sync"),
+            patch("worker.processors.ofx_processor.log"),
+        ):
+            processor.process(path)
+
+        api_client.create_transaction.assert_not_called()
+        api_client.get_transactions_by_date.assert_not_called()
+        store.assert_called_once()
+        save_balance.assert_called_once_with(
+            "example-bank:123456",
+            Decimal("987.50"),
+            date(2026, 6, 1),
+        )
+        self.assertTrue(os.path.isfile(archive_path))
+
+    def test_simplefin_mapping_does_not_require_sure_account_id(self):
+        account = Account(
+            bank_name="Example Bank",
+            account_id="123456",
+            account_name="Checking",
+            delivery_mode="simplefin",
+        )
+
+        account_config.save_accounts([account])
+
+        saved = account_config.load_accounts()[0]
+        self.assertEqual(saved.delivery_mode, "simplefin")
+        self.assertIsNone(saved.sure_account_id)
+
+    def test_push_mapping_still_requires_sure_account_id(self):
+        with self.assertRaisesRegex(ValueError, "requires sure_account_id"):
+            Account(
+                bank_name="Example Bank",
+                account_id="123456",
+                account_name="Checking",
+            )
 
     def test_csv_parser_rejects_files_matching_multiple_templates(self):
         template = self._template()
