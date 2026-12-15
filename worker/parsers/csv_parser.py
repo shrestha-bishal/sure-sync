@@ -1,12 +1,15 @@
 import csv
 import fnmatch
 import json
+import logging
 import os
 import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from core.account_config import load_accounts, load_csv_templates
+
+logger = logging.getLogger(__name__)
 
 
 def csv_metadata_path(file_path):
@@ -105,6 +108,7 @@ class CsvParser:
         )
 
         transactions = []
+        balance_candidates = []
         validation_errors = []
         error_count = 0
         with open(file_path, "r", encoding=encoding, newline="") as csv_file:
@@ -167,12 +171,32 @@ class CsvParser:
                         })
                     continue
                 transactions.append(transaction)
+                if transaction.get("account_balance") is not None:
+                    balance_candidates.append((
+                        transaction["balance_as_of"],
+                        len(transactions) - 1,
+                        transaction["account_balance"],
+                    ))
 
         if collect_errors:
             return {
                 "error_count": error_count,
                 "errors": validation_errors,
             }
+        for transaction in transactions:
+            transaction.pop("account_balance", None)
+            transaction.pop("balance_as_of", None)
+        if balance_candidates:
+            latest_balance = max(
+                balance_candidates,
+                key=lambda candidate: (
+                    candidate[0],
+                    candidate[1],
+                ),
+            )
+            balance_as_of, transaction_index, balance = latest_balance
+            transactions[transaction_index]["account_balance"] = balance
+            transactions[transaction_index]["balance_as_of"] = balance_as_of
         return transactions
 
     @staticmethod
@@ -311,6 +335,12 @@ class CsvParser:
                 "non-empty string or null"
             )
         result["account"] = account_column.strip() if account_column else None
+        balance_column = columns.get("balance")
+        result["balance"] = (
+            balance_column.strip()
+            if isinstance(balance_column, str) and balance_column.strip()
+            else None
+        )
 
         result.update({
             key: value
@@ -347,7 +377,8 @@ class CsvParser:
     def _validate_headers(template_name, headers, column_headers):
         required_headers = {
             value
-            for value in column_headers.values()
+            for key, value in column_headers.items()
+            if key != "balance"
             if value is not None
         }
         missing = sorted(required_headers.difference(headers))
@@ -465,11 +496,35 @@ class CsvParser:
             decimal_separator,
             thousands_separator,
         )
+        balance = None
+        balance_column = column_headers.get("balance")
+        balance_value = (
+            row.get(balance_column)
+            if balance_column and balance_column in row
+            else None
+        )
+        if balance_value and balance_value.strip():
+            try:
+                balance = self._parse_decimal(
+                    balance_value,
+                    template_name,
+                    row_number,
+                    balance_column,
+                    decimal_separator,
+                    thousands_separator,
+                )
+            except ValueError:
+                logger.warning(
+                    "Ignoring invalid optional CSV balance in template '%s' "
+                    "row %s",
+                    template_name,
+                    row_number,
+                )
         nature = amount_columns["positive_is"]
         if amount < 0:
             nature = "expense" if nature == "income" else "income"
 
-        return {
+        parsed_transaction = {
             "bank_id": account.bank_id,
             "account_id": account.account_id,
             "type": "credit" if nature == "income" else "debit",
@@ -480,3 +535,7 @@ class CsvParser:
             "is_pending": False,
             "currency": currency,
         }
+        if balance is not None:
+            parsed_transaction["account_balance"] = balance
+            parsed_transaction["balance_as_of"] = transaction_date.date()
+        return parsed_transaction

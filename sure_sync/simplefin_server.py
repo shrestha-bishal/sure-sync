@@ -19,18 +19,11 @@ from core.services.transaction_service import (
     get_simplefin_transactions,
     mark_transactions_attempted,
 )
+from core.services.balance_service import get_balance
 
 _CREDENTIAL_HASH_ITERATIONS = 200_000
 _CONNECTION_ID = "sure-sync-connection"
 _ORGANIZATION_ID = "sure-sync"
-_BALANCE_DATE = int(
-    datetime(2026, 12, 14, tzinfo=timezone.utc).timestamp()
-)
-_ACCOUNT_FIXTURES = (
-    {"balance": "1064.70"},
-    {"balance": "5390.01"},
-    {"balance": "1725.00"},
-)
 
 
 def _normalize_public_base_url(value):
@@ -198,21 +191,34 @@ def _simplefin_account_set(
     balances_only=False,
     transaction_loader=None,
     attempt_recorder=None,
+    balance_loader=None,
 ):
     simplefin_url = f"{public_base_url}/simplefin"
     transaction_loader = transaction_loader or get_simplefin_transactions
     attempt_recorder = attempt_recorder or mark_transactions_attempted
+    balance_loader = balance_loader or get_balance
     start_date = _simplefin_date_boundary(start_date)
     end_date = _simplefin_date_boundary(end_date)
     accounts = []
+    errors = []
     for account in simplefin_accounts:
+        try:
+            balance = balance_loader(account.account_ref)
+        except Exception:
+            errors.append(
+                f"Balance unavailable for account '{account.account_name}'."
+            )
+            continue
+        if balance.source == "unknown" or balance.amount is None:
+            errors.append(
+                f"Balance unavailable for account '{account.account_name}'."
+            )
+            continue
+
         account_hash = hashlib.sha256(
             account.account_ref.encode("utf-8")
         ).hexdigest()
         simplefin_account_id = f"sure-sync-{account_hash[:16]}"
-        account_fixture = _ACCOUNT_FIXTURES[
-            int(account_hash[:8], 16) % len(_ACCOUNT_FIXTURES)
-        ]
         ledger_transactions = (
             []
             if balances_only
@@ -246,13 +252,13 @@ def _simplefin_account_set(
                 "sfin-url": simplefin_url,
             },
             "currency": "AUD",
-            "balance": account_fixture["balance"],
-            "balance-date": _BALANCE_DATE,
+            "balance": format(balance.amount, "f"),
+            "balance-date": _simplefin_balance_timestamp(balance.as_of),
             "transactions": transactions,
         })
 
     return {
-        "errlist": [],
+        "errlist": errors,
         "errors": [],
         "connections": [{
             "conn_id": _CONNECTION_ID,
@@ -280,12 +286,24 @@ def _simplefin_posted_timestamp(transaction_date):
     return int(posted_at.timestamp())
 
 
+def _simplefin_balance_timestamp(balance_date):
+    as_of = datetime.fromisoformat(str(balance_date)[:10])
+    end_of_day = as_of.replace(
+        hour=23,
+        minute=59,
+        second=59,
+        tzinfo=timezone.utc,
+    )
+    return int(end_of_day.timestamp())
+
+
 def create_simplefin_app(
     data_directory,
     public_base_url,
     account_loader=None,
     transaction_loader=None,
     attempt_recorder=None,
+    balance_loader=None,
 ):
     public_base_url = _normalize_public_base_url(public_base_url)
     store = SimpleFINStore(data_directory)
@@ -338,6 +356,7 @@ def create_simplefin_app(
                 balances_only=balances_only,
                 transaction_loader=transaction_loader,
                 attempt_recorder=attempt_recorder,
+                balance_loader=balance_loader,
             ),
             headers={"Cache-Control": "no-store"},
         )

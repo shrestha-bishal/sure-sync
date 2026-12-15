@@ -4,7 +4,10 @@ import io
 import os
 import tempfile
 import unittest
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from dotenv import dotenv_values
@@ -289,6 +292,15 @@ class CliTests(unittest.TestCase):
 
             with (
                 patch.object(account_config, "CONFIG_PATH", str(config_path)),
+                patch("core.db.init_db"),
+                patch(
+                    "core.services.balance_service.get_balance",
+                    return_value=SimpleNamespace(
+                        amount=Decimal("125.50"),
+                        as_of=date(2026, 6, 30),
+                        source="estimated",
+                    ),
+                ),
                 contextlib.redirect_stdout(io.StringIO()) as output,
             ):
                 cli._list_accounts()
@@ -298,6 +310,10 @@ class CliTests(unittest.TestCase):
             self.assertIn("Account number", rendered)
             self.assertIn("bank-01", rendered)
             self.assertIn("acct-1234", rendered)
+            self.assertIn("Balance", rendered)
+            self.assertIn("125.50", rendered)
+            self.assertIn("2026-06-30", rendered)
+            self.assertIn("estimated", rendered)
             self.assertNotIn("bank-01:acct-1234", rendered)
 
     def test_config_validate_checks_mapping_against_sure_accounts(self):

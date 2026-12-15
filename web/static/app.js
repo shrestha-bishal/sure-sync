@@ -2,6 +2,7 @@ const pollingInterval = 3000
 let editingAccountRef = null;
 let editingAccountCsvTemplate = null;
 let editingSureAccountId = null;
+let editingOpeningBalance = null;
 let csvTemplateBeingEdited = null;
 let csvTemplateSettingsLoad = Promise.resolve();
 let csvWizardFile = null;
@@ -206,6 +207,7 @@ async function saveAccount() {
     const formData = new FormData(form);
 
     const data = Object.fromEntries(formData.entries());
+    data.opening_balance = editingOpeningBalance;
     if (data.delivery_mode === "simplefin") {
         data.sure_account_id = null;
     }
@@ -354,6 +356,10 @@ function buildCsvTemplateSettings(templateName, filenamePattern, accountData) {
         ...(template.columns || {}),
         date: dateColumn,
         description: descriptionColumn,
+        balance: document
+            .getElementById('csv-editor-column-balance')
+            .value
+            .trim() || null,
         account: document
             .getElementById('csv-editor-column-account')
             .value
@@ -899,6 +905,10 @@ function autoMatchCsvColumns(headers) {
             'amount', 'transaction amount', 'net amount', 'gross amount',
             'total', 'value'
         ],
+        balance: [
+            'balance', 'ledger balance', 'closing balance', 'current balance',
+            'available balance', 'running balance'
+        ],
         debit: ['debit', 'debit amount', 'withdrawal', 'withdrawals', 'money out'],
         credit: ['credit', 'credit amount', 'deposit', 'deposits', 'money in']
     };
@@ -969,6 +979,11 @@ function populateCsvColumnSelects(preferred = {}) {
     setCsvSelectValue(
         document.getElementById('csv-column-account'),
         selectValue('account'),
+        true
+    );
+    setCsvSelectValue(
+        document.getElementById('csv-column-balance'),
+        selectValue('balance'),
         true
     );
     setCsvSelectValue(
@@ -1118,7 +1133,8 @@ async function validateCsvWizardImport(
         columns: {
             date: document.getElementById('csv-column-date').value,
             description: document.getElementById('csv-column-description').value,
-            account: accountColumn || null
+            account: accountColumn || null,
+            balance: document.getElementById('csv-column-balance').value || null
         },
         amount: {
             column: document.getElementById('csv-column-amount').value,
@@ -1201,6 +1217,7 @@ async function refreshCsvPreview() {
         date: document.getElementById('csv-column-date').value,
         description: document.getElementById('csv-column-description').value,
         account: document.getElementById('csv-column-account').value,
+        balance: document.getElementById('csv-column-balance').value,
         amount: document.getElementById('csv-column-amount').value
     } : {};
     const params = new URLSearchParams({
@@ -1294,6 +1311,7 @@ async function loadCsvTemplate(name) {
         date: columns.date,
         description: columns.description,
         account: columns.account,
+        balance: columns.balance,
         amount: amount.column
     });
 
@@ -1356,7 +1374,8 @@ async function submitCsvImport(event) {
         const columns = {
             date: document.getElementById('csv-column-date').value,
             description: document.getElementById('csv-column-description').value,
-            account: accountColumn || null
+            account: accountColumn || null,
+            balance: document.getElementById('csv-column-balance').value || null
         };
         const amount = {
             column: document.getElementById('csv-column-amount').value,
@@ -1426,6 +1445,7 @@ function openModal() {
     editingAccountRef = null;
     editingAccountCsvTemplate = null;
     editingSureAccountId = null;
+    editingOpeningBalance = null;
     document.getElementById("modal").style.display = "flex";
     document.getElementById("account-modal-title").innerText = "Add Account";
     document.getElementById("accountForm").reset();
@@ -1498,6 +1518,7 @@ function clearCsvTemplateEditorSettings() {
     document.getElementById('csv-editor-column-description').value = '';
     document.getElementById('csv-editor-column-amount').value = '';
     document.getElementById('csv-editor-column-account').value = '';
+    document.getElementById('csv-editor-column-balance').value = '';
     populateCsvCurrencySelect('csv-editor-currency');
     document.getElementById('csv-template-editor-error').hidden = true;
 }
@@ -1567,6 +1588,8 @@ async function loadCsvTemplateEditorSettings() {
         );
         document.getElementById('csv-editor-column-account').value =
             columns.account || '';
+        document.getElementById('csv-editor-column-balance').value =
+            columns.balance || '';
     } catch (editorError) {
         error.textContent = editorError.message || 'Unable to open CSV template editor.';
         error.hidden = false;
@@ -1608,6 +1631,7 @@ async function editAccount(id) {
     editingAccountRef = id;
     editingSureAccountId = account.sure_account_id;
     editingAccountCsvTemplate = account.csv_import?.template || null;
+    editingOpeningBalance = account.opening_balance || null;
 
     const form = document.getElementById("accountForm");
     populateSureAccounts(account.sure_account_id);

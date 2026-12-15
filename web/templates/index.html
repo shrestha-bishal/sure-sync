@@ -85,12 +85,16 @@
                                 </div>
 
                                 <div class="account-meta">
-                                    <span
-                                        class="meta-pill sure-account-name"
-                                        data-sure-account-id="{{ account.sure_account_id }}"
-                                    >
-                                        {{ sure_account_names.get(account.sure_account_id | string, 'Sure account unavailable') }}
-                                    </span>
+                                    {% if account.sure_account_id %}
+                                        <span
+                                            class="meta-pill sure-account-name"
+                                            data-sure-account-id="{{ account.sure_account_id }}"
+                                        >
+                                            {{ sure_account_names.get(account.sure_account_id | string, 'Sure account unavailable') }}
+                                        </span>
+                                    {% else %}
+                                        <span class="meta-pill">SimpleFIN</span>
+                                    {% endif %}
 
                                     <span class="meta-separator">•</span>
 
@@ -111,11 +115,16 @@
                             <div class="dashboard-account-stats">
                                 <div class="dashboard-stat">
                                     <div class="dashboard-stat-label">
-                                        Max Transaction
+                                        Balance
                                     </div>
 
                                     <div class="dashboard-stat-value">
-                                        {{ recent_transactions.get(account.sure_account_id, "None") }}
+                                        {% set balance = account_balances.get(account.account_ref, {}) %}
+                                        {% if balance.get("amount") is not none %}
+                                            {{ balance.get("amount") }} · {{ balance.get("as_of") }} · {{ balance.get("source") }}
+                                        {% else %}
+                                            Unknown
+                                        {% endif %}
                                     </div>
                                 </div>
 
@@ -376,6 +385,7 @@
                         </div>
                         <div class="csv-template-grid">
                             <label>Account identifier column (optional) <select id="csv-column-account"></select></label>
+                            <label>Balance column (optional) <select id="csv-column-balance"></select></label>
                         </div>
 
                     </section>

@@ -411,7 +411,10 @@ def _validate_config(paths) -> int:
 
 def _list_accounts():
     from core.account_config import load_accounts
+    from core.db import init_db
+    from core.services.balance_service import get_balance
 
+    init_db()
     accounts = load_accounts()
     if not accounts:
         print("No account mappings configured.")
@@ -423,6 +426,9 @@ def _list_accounts():
         "Bank",
         "Account",
         "Sure account ID",
+        "Balance",
+        "Balance date",
+        "Balance source",
     )
     rows = [
         (
@@ -430,9 +436,13 @@ def _list_accounts():
             account.account_id,
             account.bank_name,
             account.account_name,
-            account.sure_account_id,
+            account.sure_account_id or "-",
+            format(balance.amount, "f") if balance.amount is not None else "-",
+            balance.as_of.isoformat() if balance.as_of else "-",
+            balance.source,
         )
         for account in accounts
+        for balance in [get_balance(account.account_ref)]
     ]
     widths = [
         max(len(headings[index]), *(len(row[index]) for row in rows))
