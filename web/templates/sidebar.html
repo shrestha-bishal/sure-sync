@@ -1,0 +1,45 @@
+<aside class="dashboard-sidebar">
+    <a class="dashboard-brand" href="/" aria-label="Sure Sync dashboard">
+        <img
+            class="dashboard-logo"
+            src="/static/icons/icon-wide.png"
+            alt="Sure Sync"
+        >
+    </a>
+    <nav class="dashboard-nav" aria-label="Main navigation">
+        <a
+            class="dashboard-nav-item{% if request.url.path == '/' %} is-active{% endif %}"
+            href="/"
+            aria-label="Dashboard"
+            {% if request.url.path == '/' %}aria-current="page"{% endif %}
+        >
+            <img src="/static/icons/lucide-layout-dashboard.svg" alt="" aria-hidden="true">
+            <span>Dashboard</span>
+        </a>
+        <a
+            class="dashboard-nav-item{% if request.url.path.startswith('/settings') %} is-active{% endif %}"
+            href="/settings"
+            aria-label="Accounts"
+            {% if request.url.path.startswith('/settings') %}aria-current="page"{% endif %}
+        >
+            <img src="/static/icons/lucide-wallet-cards.svg" alt="" aria-hidden="true">
+            <span>Accounts</span>
+        </a>
+        <button class="dashboard-nav-item" type="button" aria-label="Transactions" disabled>
+            <img src="/static/icons/lucide-arrow-left-right.svg" alt="" aria-hidden="true">
+            <span>Transactions</span>
+        </button>
+    </nav>
+    {% if auth_enabled %}
+        <form class="dashboard-logout-form" method="post" action="/logout">
+            <button class="logout-link dashboard-logout-link" type="submit" aria-label="Sign out">
+                <img
+                    class="dashboard-logout-icon"
+                    src="/static/icons/lucide-log-out.svg"
+                    alt=""
+                >
+                <span>Sign out</span>
+            </button>
+        </form>
+    {% endif %}
+</aside>

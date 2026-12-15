@@ -15,27 +15,7 @@
 
     <body class="dashboard-page">
         <div class="dashboard-layout">
-            <aside class="dashboard-sidebar">
-                <a class="dashboard-brand" href="/" aria-label="Sure Sync dashboard">
-                    <img
-                        class="dashboard-logo"
-                        src="/static/icons/icon-wide.png"
-                        alt="Sure Sync"
-                    >
-                </a>
-                {% if auth_enabled %}
-                    <form class="dashboard-logout-form" method="post" action="/logout">
-                        <button class="logout-link dashboard-logout-link" type="submit">
-                            <img
-                                class="dashboard-logout-icon"
-                                src="/static/icons/lucide-log-out.svg"
-                                alt=""
-                            >
-                            <span>Sign out</span>
-                        </button>
-                    </form>
-                {% endif %}
-            </aside>
+            {% include "sidebar.html" %}
 
             <main class="dashboard-content">
                 <div class="topbar">
@@ -74,10 +54,6 @@
                             <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
                             <span>Upload files</span>
                         </button>
-                        <a href="/settings" class="settings-link">
-                            <i class="fa-solid fa-gear"></i>
-                            <span>Accounts</span>
-                        </a>
                         {% if auth_enabled %}
                             <form class="mobile-dashboard-logout-form" method="post" action="/logout">
                                 <button type="submit" class="logout-link">Sign out</button>

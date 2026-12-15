@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
     <head>
-        <title>Sure Sync Web</title>
+        <title>{% block title %}Sure Sync Web{% endblock %}</title>
 
         <link rel="icon" href="/static/icons/icon.ico" type="image/x-icon">
         <link
@@ -13,7 +13,12 @@
         <script src="/static/js/app.js" defer></script>
     </head>
 
-    <body>
-        {% block content %}{% endblock %}
+    <body class="accounts-page">
+        <div class="dashboard-layout">
+            {% include "sidebar.html" %}
+            <main class="dashboard-content accounts-content">
+                {% block content %}{% endblock %}
+            </main>
+        </div>
     </body>
 </html>

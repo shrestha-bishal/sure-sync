@@ -3,33 +3,12 @@
 {% block title %}Accounts - Sure Sync{% endblock %}
 
 {% block content %}
-    <nav class="accounts-topbar">
-        <a href="/" class="back-dashboard-link">
-            <i class="fa-solid fa-arrow-left"></i>
-            <span>Back to Dashboard</span>
-        </a>
-        {% if auth_enabled %}
-            <form method="post" action="/logout" class="accounts-logout-form">
-                <button type="submit" class="logout-link">Sign out</button>
-            </form>
-        {% endif %}
-    </nav>
-
     {% if sure_api_error %}
         <div class="api-warning" role="status">{{ sure_api_error }}</div>
     {% endif %}
 
     <div class="settings-layout">
-        <!-- LEFT SIDEBAR -->
-        <aside class="sidebar">
-            <div class="sidebar-title">Settings</div>
-
-            <div class="sidebar-item active">Accounts</div>
-            <!-- <div class="sidebar-item"></div> -->
-        </aside>
-
-        <!-- MAIN CONTENT -->
-        <main class="panel">
+        <div class="panel">
 
             <div class="panel-header">
                 <div class="panel-title">Accounts</div>
@@ -101,7 +80,7 @@
                 {% endfor %}
             </div>
 
-        </main>
+        </div>
     </div>
 
     <!-- MODAL -->
