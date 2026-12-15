@@ -14,7 +14,9 @@ class Transaction:
         category_id: str = None,
         merchant_id: str = None,
         nature: str = "expense",
-        tag_ids: list[str] = None
+        tag_ids: list[str] = None,
+        external_id: str = None,
+        source: str = None,
     ):
         self.account_id = account_id
         self.date = date #YYYY-MM-DD
@@ -27,6 +29,8 @@ class Transaction:
         self.merchant_id = merchant_id
         self.nature = nature
         self.tag_ids = tag_ids or []
+        self.external_id = external_id
+        self.source = source
 
     def to_json(self):
         data = {
@@ -49,11 +53,15 @@ class Transaction:
             data["merchant_id"] = self.merchant_id
         if self.tag_ids:
             data["tag_ids"] = self.tag_ids
+        if self.external_id:
+            data["external_id"] = self.external_id
+        if self.source:
+            data["source"] = self.source
 
         return data
     
     @classmethod
-    def from_ofx_data(cls, sure_account_id, data):
+    def from_ofx_data(cls, sure_account_id, data, external_id=None, source=None):
         txn_date = data.get("date")
 
         if isinstance(txn_date, datetime):
@@ -73,7 +81,9 @@ class Transaction:
             name=txn_description,
             description=txn_description,
             nature=txn_nature,
-            currency=data.get("currency")
+            currency=data.get("currency"),
+            external_id=external_id,
+            source=source,
         )
 
         return transaction

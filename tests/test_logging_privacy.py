@@ -84,7 +84,6 @@ class LoggingPrivacyTests(unittest.TestCase):
                 "core.clients.transactions_client.LOG_TRANSACTION_DETAILS",
                 False,
             ),
-            patch.object(self.client, "exists", return_value=False),
             patch("core.clients.transactions_client.log") as log_mock,
         ):
             self.client.create(self.transaction)
@@ -103,7 +102,6 @@ class LoggingPrivacyTests(unittest.TestCase):
                 "core.clients.transactions_client.LOG_TRANSACTION_DETAILS",
                 True,
             ),
-            patch.object(self.client, "exists", return_value=False),
             patch("core.clients.transactions_client.log") as log_mock,
         ):
             self.client.create(self.transaction)
@@ -118,7 +116,6 @@ class LoggingPrivacyTests(unittest.TestCase):
     def test_created_transaction_id_is_returned_for_persistence(self):
         self.base.post.return_value = {"transaction": {"id": 314}}
         with (
-            patch.object(self.client, "exists", return_value=False),
             patch("core.clients.transactions_client.log"),
         ):
             result = self.client.create(self.transaction)
@@ -245,6 +242,8 @@ class LoggingPrivacyTests(unittest.TestCase):
             },
         ]
         api_client = Mock()
+        api_client.get_transactions_by_date.return_value = []
+        api_client.find_unclaimed_transaction_id.return_value = None
         api_client.create_transaction.side_effect = [
             CreationResult(True, False),
             CreationResult(True, True),
@@ -271,6 +270,10 @@ class LoggingPrivacyTests(unittest.TestCase):
                     ),
                     True,
                 ),
+            ),
+            patch(
+                "worker.processors.ofx_processor.get_claimed_external_ids",
+                return_value=set(),
             ),
             patch("worker.processors.ofx_processor.update_delivery_result"),
             patch("worker.processors.ofx_processor.upsert_account_sync"),
@@ -352,7 +355,19 @@ class LoggingPrivacyTests(unittest.TestCase):
             },
         ]
         api_client = Mock()
-        api_client.transaction_exists.side_effect = [False, True]
+        api_client.get_transactions_by_date.return_value = [{
+            "id": "existing-payroll",
+            "account_id": "sure-account-987654",
+            "date": "2026-01-08",
+            "amount": "-2500",
+            "name": "Example Payroll",
+            "currency": "AUD",
+        }]
+        from core.clients.transactions_client import TransactionsClient
+
+        api_client.find_unclaimed_transaction_id.side_effect = (
+            TransactionsClient.find_unclaimed_match_id
+        )
         processor = OFXProcessor(
             parser=parser,
             api_client=api_client,
@@ -374,7 +389,7 @@ class LoggingPrivacyTests(unittest.TestCase):
         ):
             processor.process("statement.ofx")
 
-        self.assertEqual(api_client.transaction_exists.call_count, 2)
+        self.assertEqual(api_client.get_transactions_by_date.call_count, 1)
         api_client.create_transaction.assert_not_called()
         store.assert_not_called()
         update.assert_not_called()

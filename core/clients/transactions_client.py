@@ -1,4 +1,5 @@
 import re
+from decimal import Decimal, InvalidOperation
 from core.config import LOG_TRANSACTION_DETAILS
 from core.helpers.logger import log, mask_identifier
 from core.models.transaction import Transaction
@@ -54,23 +55,21 @@ class TransactionsClient:
 
         return all_transactions
 
-    def parse_amount(self, amount_str):
-        # Remove currency symbols and delimiters, handle both "." and "," as decimal separators
-        # Example: "$1,234.56" -> 1234.56, "1.234,56 €" -> 1234.56
-        cleaned = re.sub(r'[^\d,.\-]', '', amount_str)
-        # If both ',' and '.' present, assume ',' is thousands and '.' is decimal (US style)
+    @staticmethod
+    def parse_amount(amount_str):
+        cleaned = re.sub(r"[^\d,.\-+]", "", str(amount_str or ""))
         if ',' in cleaned and '.' in cleaned:
             if cleaned.find(',') < cleaned.find('.'):
                 cleaned = cleaned.replace(',', '')
             else:
                 cleaned = cleaned.replace('.', '').replace(',', '.')
-        # If only ',' present, treat as decimal (EU style)
         elif ',' in cleaned:
             cleaned = cleaned.replace(',', '.')
         try:
-            return float(cleaned)
-        except ValueError:
+            amount = Decimal(cleaned)
+        except InvalidOperation:
             return None
+        return amount if amount.is_finite() else None
 
     def list_transactions_by_date(self, from_date, to_date, account_ids=None, transaction_type=None):
         params = {
@@ -87,51 +86,60 @@ class TransactionsClient:
 
         return self.list_all(params=params)
 
-    def exists(self, transaction: Transaction) -> bool:
-        amount = float(transaction.amount)
+    @staticmethod
+    def find_unclaimed_match_id(
+        transaction: Transaction,
+        existing_transactions,
+        claimed_ids,
+    ):
+        amount = Decimal(str(transaction.amount))
         if transaction.nature == "income" and amount > 0:
             amount = -amount
         elif transaction.nature == "expense" and amount < 0:
             amount = abs(amount)
+        expected_amount = amount
+        claimed_ids = {str(value) for value in claimed_ids}
+        expected_name = re.sub(
+            r"\s+",
+            " ",
+            (transaction.name or "").strip(),
+        ).casefold()
+        expected_currency = (transaction.currency or "").strip().upper()
 
-        params = {
-            "account_id": transaction.account_id,
-            "start_date": transaction.date,
-            "end_date": transaction.date,
-            "min_amount": amount,
-            "max_amount": amount,
-            "type": transaction.nature,
-            "per_page": 100,
-        }
+        for existing in existing_transactions:
+            external_id = existing.get("id")
+            if external_id is None:
+                continue
+            external_id = str(external_id).strip()
+            if not external_id or external_id in claimed_ids:
+                continue
 
-        if transaction.name:
-            params["search"] = transaction.name
-
-        def normalize_name(name):
-            return (name or "").strip().lower()
-
-        page = 1
-        while True:
-            params["page"] = page
-            response = self.list(params=params)
-            transactions = response.get("transactions", [])
-
-            for existing in transactions:
-                existing_amount = self.parse_amount(existing.get("amount", ""))
-
-                if (
-                    normalize_name(existing.get("name")) == normalize_name(transaction.name)
-                    and existing.get("currency").upper() == transaction.currency.upper()
-                    and existing_amount is not None
-                    # and abs(existing_amount - float(transaction.amount)) < 0.01
-                ):
-                    return True
-                
-            if len(transactions) < params["per_page"]:
-                break
-
-            page += 1
-        return False
+            existing_account_id = existing.get("account_id")
+            if (
+                existing_account_id is not None
+                and str(existing_account_id) != str(transaction.account_id)
+            ):
+                continue
+            if str(existing.get("date", ""))[:10] != transaction.date:
+                continue
+            existing_name = re.sub(
+                r"\s+",
+                " ",
+                str(existing.get("name") or "").strip(),
+            ).casefold()
+            if existing_name != expected_name:
+                continue
+            if (
+                str(existing.get("currency") or "").strip().upper()
+                != expected_currency
+            ):
+                continue
+            existing_amount = TransactionsClient.parse_amount(
+                existing.get("amount")
+            )
+            if existing_amount == expected_amount:
+                return external_id
+        return None
     
     def create(self, transaction: Transaction) -> CreationResult:
         required = [transaction.account_id, transaction.date, transaction.amount, transaction.name]
@@ -147,15 +155,6 @@ class TransactionsClient:
             )
             #raise ValueError("Missing required transaction fields")
         
-        # checking if the transaction exists
-        if self.exists(transaction):
-            self._log_transaction(
-                "[DUPLICATE] Transaction skipped",
-                transaction,
-            )
-
-            return CreationResult(is_successful=True, is_duplicate=True, message="Duplicate transaction")
-
         payload = {"transaction": transaction.to_json()}
         self._log_transaction("[CREATE] Creating transaction", transaction)
         response = self.base.post("/transactions", json=payload)
