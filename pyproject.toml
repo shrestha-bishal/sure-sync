@@ -21,4 +21,4 @@ dependencies = { file = ["requirements.txt"] }
 include = ["core*", "sure_sync*", "web*", "worker*"]
 
 [tool.setuptools.package-data]
-web = ["static/*", "templates/*"]
+web = ["static/css/*", "static/js/*", "static/icons/*", "templates/*"]

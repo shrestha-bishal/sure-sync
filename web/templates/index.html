@@ -3,14 +3,14 @@
     <head>
         <title>Sure Sync Web</title>
 
-        <link rel="icon" href="/static/icon.ico" type="image/x-icon">
+        <link rel="icon" href="/static/icons/icon.ico" type="image/x-icon">
         <link
             rel="stylesheet"
             href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"
         />
 
-        <link rel="stylesheet" href="/static/style.css">
-        <script src="/static/app.js" defer></script>
+        <link rel="stylesheet" href="/static/css/style.css">
+        <script src="/static/js/app.js" defer></script>
     </head>
 
     <body class="dashboard-page">
@@ -19,10 +19,22 @@
                 <a class="dashboard-brand" href="/" aria-label="Sure Sync dashboard">
                     <img
                         class="dashboard-logo"
-                        src="/static/icon-wide.png"
+                        src="/static/icons/icon-wide.png"
                         alt="Sure Sync"
                     >
                 </a>
+                {% if auth_enabled %}
+                    <form class="dashboard-logout-form" method="post" action="/logout">
+                        <button class="logout-link dashboard-logout-link" type="submit">
+                            <img
+                                class="dashboard-logout-icon"
+                                src="/static/icons/lucide-log-out.svg"
+                                alt=""
+                            >
+                            <span>Sign out</span>
+                        </button>
+                    </form>
+                {% endif %}
             </aside>
 
             <main class="dashboard-content">
@@ -67,7 +79,7 @@
                             <span>Accounts</span>
                         </a>
                         {% if auth_enabled %}
-                            <form method="post" action="/logout">
+                            <form class="mobile-dashboard-logout-form" method="post" action="/logout">
                                 <button type="submit" class="logout-link">Sign out</button>
                             </form>
                         {% endif %}
