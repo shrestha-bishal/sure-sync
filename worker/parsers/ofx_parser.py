@@ -17,6 +17,10 @@ class OfxParser:
                     "amount": transaction.amount,
                     "description": transaction.memo,
                     "payee": getattr(transaction, "payee", None),
+                    "is_pending": (
+                        str(getattr(transaction, "status", "")).lower()
+                        == "pending"
+                    ),
                     "currency": account.statement.currency
                 })
         return data

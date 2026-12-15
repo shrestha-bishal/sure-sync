@@ -477,5 +477,6 @@ class CsvParser:
             "amount": amount,
             "description": description,
             "payee": None,
+            "is_pending": False,
             "currency": currency,
         }

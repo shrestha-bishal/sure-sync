@@ -14,6 +14,11 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from core.account_config import load_accounts
+from core.db import init_db
+from core.services.transaction_service import (
+    get_simplefin_transactions,
+    mark_transactions_attempted,
+)
 
 _CREDENTIAL_HASH_ITERATIONS = 200_000
 _CONNECTION_ID = "sure-sync-connection"
@@ -22,66 +27,9 @@ _BALANCE_DATE = int(
     datetime(2026, 12, 14, tzinfo=timezone.utc).timestamp()
 )
 _ACCOUNT_FIXTURES = (
-    {
-        "balance": "1064.70",
-        "transactions": (
-            {
-                "posted": int(datetime(2026, 12, 3, 12, tzinfo=timezone.utc).timestamp()),
-                "amount": "-12.50",
-                "description": "Grocery purchase",
-            },
-            {
-                "posted": int(datetime(2026, 12, 8, 12, tzinfo=timezone.utc).timestamp()),
-                "amount": "125.00",
-                "description": "Salary deposit",
-            },
-            {
-                "posted": int(datetime(2026, 12, 12, 12, tzinfo=timezone.utc).timestamp()),
-                "amount": "-47.80",
-                "description": "Utility bill",
-            },
-        ),
-    },
-    {
-        "balance": "5390.01",
-        "transactions": (
-            {
-                "posted": int(datetime(2026, 12, 3, 12, tzinfo=timezone.utc).timestamp()),
-                "amount": "-85.00",
-                "description": "Savings transfer",
-            },
-            {
-                "posted": int(datetime(2026, 12, 8, 12, tzinfo=timezone.utc).timestamp()),
-                "amount": "1500.00",
-                "description": "Savings deposit",
-            },
-            {
-                "posted": int(datetime(2026, 12, 12, 12, tzinfo=timezone.utc).timestamp()),
-                "amount": "-24.99",
-                "description": "Account fee",
-            },
-        ),
-    },
-    {
-        "balance": "1725.00",
-        "transactions": (
-            {
-                "posted": int(datetime(2026, 12, 3, 12, tzinfo=timezone.utc).timestamp()),
-                "amount": "1000.00",
-                "description": "Travel budget transfer",
-            },
-            {
-                "posted": int(datetime(2026, 12, 8, 12, tzinfo=timezone.utc).timestamp()),
-                "amount": "-215.50",
-                "description": "Accommodation",
-            },
-            {
-                "posted": int(datetime(2026, 12, 12, 12, tzinfo=timezone.utc).timestamp()),
-                "amount": "-59.50",
-                "description": "Transit fare",
-            },
-        ),
-    },
+    {"balance": "1064.70"},
+    {"balance": "5390.01"},
+    {"balance": "1725.00"},
 )
 
 
@@ -248,8 +196,14 @@ def _simplefin_account_set(
     start_date=None,
     end_date=None,
     balances_only=False,
+    transaction_loader=None,
+    attempt_recorder=None,
 ):
     simplefin_url = f"{public_base_url}/simplefin"
+    transaction_loader = transaction_loader or get_simplefin_transactions
+    attempt_recorder = attempt_recorder or mark_transactions_attempted
+    start_date = _simplefin_date_boundary(start_date)
+    end_date = _simplefin_date_boundary(end_date)
     accounts = []
     for account in simplefin_accounts:
         account_hash = hashlib.sha256(
@@ -259,17 +213,29 @@ def _simplefin_account_set(
         account_fixture = _ACCOUNT_FIXTURES[
             int(account_hash[:8], 16) % len(_ACCOUNT_FIXTURES)
         ]
+        ledger_transactions = (
+            []
+            if balances_only
+            else transaction_loader(
+                account.account_ref,
+                start_date=start_date,
+                end_date=end_date,
+            )
+        )
         transactions = [
             {
-                **transaction,
-                "id": f"{simplefin_account_id}-txn-{index + 1:03d}",
+                "id": f"{simplefin_account_id}-txn-{transaction.id}",
+                "posted": _simplefin_posted_timestamp(transaction.date),
+                "amount": transaction.amount,
+                "description": transaction.description,
+                "pending": transaction.is_pending,
             }
-            for index, transaction in enumerate(account_fixture["transactions"])
-            if (start_date is None or transaction["posted"] >= start_date)
-            and (end_date is None or transaction["posted"] < end_date)
+            for transaction in ledger_transactions
         ]
-        if balances_only:
-            transactions = []
+        if transactions:
+            attempt_recorder([
+                transaction.id for transaction in ledger_transactions
+            ])
         accounts.append({
             "id": simplefin_account_id,
             "name": account.account_name,
@@ -299,15 +265,36 @@ def _simplefin_account_set(
     }
 
 
+def _simplefin_date_boundary(timestamp):
+    if timestamp is None:
+        return None
+    return datetime.fromtimestamp(
+        timestamp,
+        tz=timezone.utc,
+    ).date().isoformat()
+
+
+def _simplefin_posted_timestamp(transaction_date):
+    posted_date = datetime.fromisoformat(str(transaction_date)[:10])
+    posted_at = posted_date.replace(hour=12, tzinfo=timezone.utc)
+    return int(posted_at.timestamp())
+
+
 def create_simplefin_app(
     data_directory,
     public_base_url,
     account_loader=None,
+    transaction_loader=None,
+    attempt_recorder=None,
 ):
     public_base_url = _normalize_public_base_url(public_base_url)
     store = SimpleFINStore(data_directory)
     account_loader = account_loader or load_accounts
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.on_event("startup")
+    def initialize_database():
+        init_db()
 
     @app.get("/simplefin/info")
     async def get_info():
@@ -349,6 +336,8 @@ def create_simplefin_app(
                 start_date=start_date,
                 end_date=end_date,
                 balances_only=balances_only,
+                transaction_loader=transaction_loader,
+                attempt_recorder=attempt_recorder,
             ),
             headers={"Cache-Control": "no-store"},
         )

@@ -121,24 +121,31 @@ async function loadTransactions(shouldAnimate) {
             seenTransactions.add(tx.id);
 
             let statusClass = '';
-            let iconStatus = 'failed';
+            let iconStatus = 'pending';
             let icon = '';
 
-            if (tx.is_successful && !tx.is_duplicate) {
+            if (tx.delivery_status === 'sent') {
                 statusClass = 'success-row';
                 icon = 'fa-circle-check';
                 iconStatus = 'success';
                 success++;
-            } else if (tx.is_duplicate) {
+            } else if (tx.delivery_status === 'duplicate') {
                 statusClass = 'duplicate-row';
                 icon = 'fa-circle-xmark';
                 iconStatus = 'duplicate';
                 duplicate++;
-            } else if (tx.is_failed) {
+            } else if (tx.delivery_status === 'failed') {
                 statusClass = 'failed-row';
                 icon = 'fa-circle-xmark';
                 iconStatus = 'failed';
                 failed++;
+            } else if (tx.delivery_mode === 'simplefin') {
+                statusClass = 'simplefin-row';
+                icon = 'fa-cloud-arrow-up';
+                iconStatus = 'available';
+            } else {
+                statusClass = 'pending-row';
+                icon = 'fa-clock';
             }
 
             const row = document.createElement('tr');
@@ -158,7 +165,7 @@ async function loadTransactions(shouldAnimate) {
                 <td>${tx.description}</td>
                 <td>${amount}</td>
                 <td>${mapped_accounts.find(a => a.account_ref === tx.account_ref)?.name || 'Unknown'}</td>
-                <td class="status ${iconStatus}" title="${tx.message || ''}">
+                <td class="status ${iconStatus}" title="${tx.message || tx.delivery_status || 'Available via SimpleFIN'}">
                     <i class="fa-solid ${icon}"></i>
                 </td>
             `;
