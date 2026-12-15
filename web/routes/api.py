@@ -6,6 +6,7 @@ import os
 import re
 import tempfile
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from core.models.stats import AppStats
@@ -25,7 +26,10 @@ from core.services.account_service import (
     get_account_sync as get_all_account_sync,
     update_account,
 )
-from core.services.transaction_service import get_all_transactions
+from core.services.transaction_service import (
+    get_all_transactions,
+    get_transactions_updated_since,
+)
 from core.config import CONSUME_PATH, DATA_PATH
 from typing import Optional
 from worker.parsers.csv_parser import CsvParser, csv_metadata_path
@@ -565,6 +569,22 @@ async def remove_account(account_ref: str):
 @router.get("/transactions")
 async def get_transactions(start_date: Optional[str] = None, end_date: Optional[str] = None):
     return get_all_transactions(start_date=start_date, end_date=end_date)
+
+@router.get("/transactions/snapshot")
+async def get_transactions_snapshot():
+    cursor = datetime.now(timezone.utc)
+    return {
+        "transactions": get_all_transactions(),
+        "cursor": cursor,
+    }
+
+@router.get("/transactions/updates")
+async def get_transaction_updates(since: datetime):
+    cursor = datetime.now(timezone.utc)
+    return {
+        "transactions": get_transactions_updated_since(since),
+        "cursor": cursor,
+    }
 
 @router.get("/accounts-sync")
 async def get_accounts_sync():

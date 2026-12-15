@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 from sqlalchemy import create_engine
@@ -135,6 +136,22 @@ class TransactionServiceTests(unittest.TestCase):
             transaction_service.get_claimed_external_ids("bank:account"),
             {"sure-transaction-1", "sure-transaction-2"},
         )
+
+    def test_updates_since_includes_status_changes_to_existing_rows(self):
+        transaction, _ = self._store()
+        since = datetime.now(timezone.utc)
+
+        updated = transaction_service.update_delivery_result(
+            transaction.id,
+            "sent",
+            message="created",
+            external_id="sure-transaction-42",
+        )
+
+        rows = transaction_service.get_transactions_updated_since(since)
+
+        self.assertEqual([row.id for row in rows], [updated.id])
+        self.assertEqual(rows[0].delivery_status, "sent")
 
     def test_simplefin_rows_have_no_push_status_and_are_queryable(self):
         transaction, _ = self._store(
