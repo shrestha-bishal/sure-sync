@@ -1,14 +1,24 @@
 import os
 import logging
+from datetime import date, datetime
+from decimal import Decimal
 from core.helpers.logger import (
     log,
     log_table,
     mask_account_ref,
     mask_identifier,
+    redact_secrets,
 )
-from core.services.transaction_service import create_transaction
+from core.services.transaction_service import (
+    store_imported_transaction,
+    update_delivery_result,
+)
 from core.services.account_service import get_accounts, upsert_account_sync
 from core.account_config import account_ref
+from core.helpers.transaction_fingerprint import (
+    signed_amount,
+    transaction_fingerprint,
+)
 from core.models.transaction import Transaction
 from core.helpers.file import move, archive_file
 from core.config import PROCESSED_DIR, FAILED_DIR, DATA_PATH
@@ -61,6 +71,8 @@ class OFXProcessor:
                 raise ValueError("No transactions found")
 
             mapped_transactions = []
+            fingerprint_occurrences = {}
+            source_format = os.path.splitext(file_name)[1][1:].lower()
 
             for data in parsed_data:
                 bank_id = data.get("bank_id")
@@ -76,48 +88,151 @@ class OFXProcessor:
 
                 account_name = mapping.account_name
                 bank_name = mapping.bank_name
-                if mapping.delivery_mode == "simplefin":
-                    masked_key = mask_account_ref(bank_id, account_id)
-                    log(
-                        f"Account {masked_key} uses SimpleFIN delivery; "
-                        "file processing is unavailable until transaction "
-                        "persistence is implemented"
+                transaction_date = self._date_text(data.get("date"))
+                amount = Decimal(str(data.get("amount")))
+                nature = (
+                    "income" if data.get("type") == "credit" else "expense"
+                )
+                ledger_amount = signed_amount(amount, nature)
+                source_transaction_id = data.get("transaction_id")
+                if source_transaction_id is not None:
+                    source_transaction_id = str(source_transaction_id).strip()
+                    if not source_transaction_id:
+                        source_transaction_id = None
+                base_fingerprint = transaction_fingerprint(
+                    account_ref=mapping.account_ref,
+                    transaction_date=transaction_date,
+                    amount=ledger_amount,
+                    currency=data.get("currency"),
+                    description=data.get("description") or data.get("payee") or "Transaction",
+                    payee=data.get("payee"),
+                    source_transaction_id=source_transaction_id,
+                )
+                occurrence = 1
+                if source_transaction_id is None:
+                    occurrence = fingerprint_occurrences.get(
+                        base_fingerprint,
+                        0,
+                    ) + 1
+                    fingerprint_occurrences[base_fingerprint] = occurrence
+                fingerprint = transaction_fingerprint(
+                    account_ref=mapping.account_ref,
+                    transaction_date=transaction_date,
+                    amount=ledger_amount,
+                    currency=data.get("currency"),
+                    description=data.get("description") or data.get("payee") or "Transaction",
+                    payee=data.get("payee"),
+                    occurrence=occurrence,
+                    source_transaction_id=source_transaction_id,
+                )
+                ledger_transaction = None
+                if not self.dry_run:
+                    ledger_transaction, _ = store_imported_transaction(
+                        account_ref=mapping.account_ref,
+                        source_format=source_format,
+                        source_transaction_id=source_transaction_id,
+                        fingerprint=fingerprint,
+                        date=transaction_date,
+                        description=(
+                            data.get("description")
+                            or data.get("payee")
+                            or "Transaction"
+                        ),
+                        amount=ledger_amount,
+                        currency=data.get("currency") or "",
+                        payee=data.get("payee"),
+                        is_pending=bool(data.get("is_pending", False)),
+                        delivery_mode=mapping.delivery_mode,
                     )
-                    raise ValueError(
-                        "File processing is unavailable for SimpleFIN "
-                        "accounts until transaction persistence is implemented"
-                    )
-
                 mapped_transactions.append({
                     "data": data,
-                    "mapping": mapping
+                    "mapping": mapping,
+                    "date": transaction_date,
+                    "ledger_transaction": ledger_transaction,
+                    "delivery_mode": (
+                        ledger_transaction.delivery_mode
+                        if ledger_transaction
+                        else mapping.delivery_mode
+                    ),
                 })
 
-            transaction_dates = [
-                item["data"].get("date")
-                for item in mapped_transactions
-            ]
+            transaction_dates = [item["date"] for item in mapped_transactions]
 
             from_date = min(transaction_dates)
             to_date = max(transaction_dates)
-
-            sure_account_ids = list({
-                item["mapping"].sure_account_id
-                for item in mapped_transactions
-            })
-
-            existing_transactions = self.api_client.get_transactions_by_date(
-                from_date=from_date,
-                to_date=to_date,
-                account_ids=list(sure_account_ids)
-            )
+            archive_from_date = datetime.fromisoformat(from_date)
+            archive_to_date = datetime.fromisoformat(to_date)
 
             for item in mapped_transactions:
                 data = item["data"]
                 mapping = item["mapping"]
+                ledger_transaction = item["ledger_transaction"]
 
                 account_name = mapping.account_name
                 bank_name = mapping.bank_name
+
+                if item["delivery_mode"] == "simplefin":
+                    if self.show_transactions:
+                        transaction_rows.append((
+                            item["date"],
+                            self._format_amount(
+                                data.get("amount"),
+                                data.get("currency"),
+                            ),
+                            (
+                                "income"
+                                if data.get("type") == "credit"
+                                else "expense"
+                            ),
+                            data.get("description") or data.get("payee") or "",
+                            "Available via SimpleFIN",
+                        ))
+                    if not self.dry_run:
+                        upsert_account_sync(mapping.account_ref)
+                        if self.account_activity_callback:
+                            self.account_activity_callback(
+                                mapping.account_ref,
+                                item["date"],
+                            )
+                    continue
+
+                if (
+                    ledger_transaction
+                    and ledger_transaction.delivery_status
+                    in {"sent", "duplicate"}
+                ):
+                    if self.show_transactions:
+                        transaction_rows.append((
+                            ledger_transaction.date,
+                            self._format_amount(
+                                ledger_transaction.amount,
+                                ledger_transaction.currency,
+                            ),
+                            (
+                                "income"
+                                if Decimal(ledger_transaction.amount) > 0
+                                else "expense"
+                            ),
+                            ledger_transaction.description,
+                            (
+                                "Duplicate"
+                                if ledger_transaction.delivery_status == "duplicate"
+                                else "Created"
+                            ),
+                        ))
+                    continue
+
+                if self.api_client is None or not mapping.sure_account_id:
+                    error_message = (
+                        "Push delivery requires a Sure account mapping"
+                    )
+                    if ledger_transaction:
+                        update_delivery_result(
+                            ledger_transaction.id,
+                            "failed",
+                            message=error_message,
+                        )
+                    raise ValueError(error_message)
 
                 transaction = Transaction.from_ofx_data(
                     sure_account_id=mapping.sure_account_id,
@@ -132,7 +247,13 @@ class OFXProcessor:
                         result = self.api_client.create_transaction(
                             transaction=transaction
                         )
-                except Exception:
+                except Exception as error:
+                    if ledger_transaction:
+                        update_delivery_result(
+                            ledger_transaction.id,
+                            "failed",
+                            message=redact_secrets(error),
+                        )
                     if self.show_transactions:
                         transaction_rows.append((
                             transaction.date or "",
@@ -165,7 +286,17 @@ class OFXProcessor:
                 if self.dry_run:
                     continue
 
-                create_transaction(mapping.account_ref, transaction, result)
+                status = (
+                    "duplicate"
+                    if result.is_duplicate
+                    else "sent" if result.is_successful else "failed"
+                )
+                update_delivery_result(
+                    ledger_transaction.id,
+                    status,
+                    message=result.message,
+                    external_id=getattr(result, "external_id", None),
+                )
                 upsert_account_sync(mapping.account_ref)
                 if self.account_activity_callback:
                     self.account_activity_callback(
@@ -186,8 +317,8 @@ class OFXProcessor:
                         bank_name,
                         account_name,
                         file_name,
-                        from_date,
-                        to_date
+                        archive_from_date,
+                        archive_to_date,
                     )
                 )
                 self.stats.on_success(
@@ -251,14 +382,31 @@ class OFXProcessor:
                 self._log_transaction_table(transaction_rows)
 
     @staticmethod
-    def _format_amount(transaction):
+    def _format_amount(transaction, currency=None):
+        amount_value = (
+            transaction.amount
+            if hasattr(transaction, "amount")
+            else transaction
+        )
         amount = (
-            f"{float(transaction.amount):,.2f}"
-            if transaction.amount is not None
+            f"{float(amount_value):,.2f}"
+            if amount_value is not None
             else ""
         )
-        currency = transaction.currency or ""
+        currency = (
+            transaction.currency or ""
+            if hasattr(transaction, "amount")
+            else currency or ""
+        )
         return f"{amount} {currency}".strip()
+
+    @staticmethod
+    def _date_text(value):
+        if isinstance(value, datetime):
+            return value.date().isoformat()
+        if isinstance(value, date):
+            return value.isoformat()
+        return str(value)[:10]
 
     def _load_valid_mappings(self):
         sure_account_ids = {

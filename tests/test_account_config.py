@@ -496,19 +496,27 @@ class AccountConfigTests(unittest.TestCase):
         with test_engine.connect() as connection:
             sync = connection.execute(
                 text(
-                    'SELECT account_ref, last_synced_at FROM "accountsync"'
+                    'SELECT account_ref, last_synced_at FROM "account_sync"'
                 )
             ).one()
             transaction = connection.execute(
                 text(
-                    'SELECT account_ref, description, amount FROM "transaction"'
+                    'SELECT account_ref, description, amount, source_format, '
+                    'delivery_mode, delivery_status FROM "transactions"'
                 )
             ).one()
+        self.assertNotIn("accountsync", tables)
+        self.assertNotIn("transaction", tables)
+        self.assertIn("account_sync", tables)
+        self.assertIn("transactions", tables)
         self.assertEqual(sync.account_ref, ":123456789")
         self.assertTrue(str(sync.last_synced_at).startswith("2024-01-02"))
         self.assertEqual(transaction.account_ref, ":123456789")
         self.assertEqual(transaction.description, "Coffee")
-        self.assertEqual(transaction.amount, 4.5)
+        self.assertEqual(transaction.amount, "-4.5")
+        self.assertEqual(transaction.source_format, "legacy")
+        self.assertEqual(transaction.delivery_mode, "push")
+        self.assertEqual(transaction.delivery_status, "sent")
         self.assertEqual(account_config.load_accounts()[0].sure_account_id, "42")
 
     def test_orphaned_history_is_preserved_as_legacy_reference(self):
@@ -522,10 +530,10 @@ class AccountConfigTests(unittest.TestCase):
 
         with test_engine.connect() as connection:
             sync_ref = connection.execute(
-                text('SELECT account_ref FROM "accountsync"')
+                text('SELECT account_ref FROM "account_sync"')
             ).scalar_one()
             transaction_ref = connection.execute(
-                text('SELECT account_ref FROM "transaction"')
+                text('SELECT account_ref FROM "transactions"')
             ).scalar_one()
         self.assertEqual(sync_ref, "legacy-account-id:8")
         self.assertEqual(transaction_ref, "legacy-account-id:9")
@@ -566,7 +574,7 @@ class AccountConfigTests(unittest.TestCase):
         self.assertEqual(account_config.load_accounts(), [chosen_mapping])
         with test_engine.connect() as connection:
             refs = connection.execute(
-                text('SELECT account_ref FROM "accountsync" ORDER BY id')
+                text('SELECT account_ref FROM "account_sync" ORDER BY id')
             ).scalars().all()
         self.assertEqual(refs, [":123456789", ":123456789"])
 

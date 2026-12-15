@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from core.models.account import Account
@@ -84,10 +85,56 @@ class SimpleFINServerTests(unittest.TestCase):
                 start=1,
             )
         ]
-        self.app = create_simplefin_app(
+        self.ledger_transactions = [
+            SimpleNamespace(
+                id=1,
+                date="2026-12-03",
+                amount="-12.50",
+                description="Grocery purchase",
+                is_pending=False,
+            ),
+            SimpleNamespace(
+                id=2,
+                date="2026-12-08",
+                amount="125.00",
+                description="Salary deposit",
+                is_pending=True,
+            ),
+            SimpleNamespace(
+                id=3,
+                date="2026-12-12",
+                amount="-47.80",
+                description="Utility bill",
+                is_pending=False,
+            ),
+        ]
+        self.attempted_transaction_ids = []
+        self.app = self._create_app()
+
+    def _transaction_loader(self, account_ref, start_date=None, end_date=None):
+        return [
+            transaction
+            for transaction in self.ledger_transactions
+            if (
+                start_date is None
+                or transaction.date >= start_date
+            )
+            and (
+                end_date is None
+                or transaction.date < end_date
+            )
+        ]
+
+    def _attempt_recorder(self, transaction_ids):
+        self.attempted_transaction_ids.extend(transaction_ids)
+
+    def _create_app(self):
+        return create_simplefin_app(
             self.data_directory,
             self.public_base_url,
             account_loader=lambda: self.account_mappings,
+            transaction_loader=self._transaction_loader,
+            attempt_recorder=self._attempt_recorder,
         )
 
     def _claim_access_url(self):
@@ -162,11 +209,7 @@ class SimpleFINServerTests(unittest.TestCase):
 
     def test_accounts_requires_basic_auth_and_returns_simplefin_v2_data(self):
         _, claim_url, _ = self._claim_access_url()
-        claim_app = create_simplefin_app(
-            self.data_directory,
-            self.public_base_url,
-            account_loader=lambda: self.account_mappings,
-        )
+        claim_app = self._create_app()
         _, _, access_response = _asgi_request(claim_app, "POST", claim_url)
         access_url = urlsplit(access_response.decode("utf-8"))
         accounts_url = f"http://testserver/simplefin/accounts"
@@ -189,11 +232,7 @@ class SimpleFINServerTests(unittest.TestCase):
         )
         self.assertEqual(unauthorized_status, 403)
 
-        restarted_app = create_simplefin_app(
-            self.data_directory,
-            self.public_base_url,
-            account_loader=lambda: self.account_mappings,
-        )
+        restarted_app = self._create_app()
         status, _, response = _asgi_request(
             restarted_app,
             "GET",
@@ -238,13 +277,16 @@ class SimpleFINServerTests(unittest.TestCase):
                 transaction["id"].rsplit("-", 1)[-1]
                 for transaction in account_set["accounts"][0]["transactions"]
             ],
-            ["001", "002", "003"],
+            ["1", "2", "3"],
         )
         self.assertTrue(
             all(
                 len(account["transactions"]) == 3
                 for account in account_set["accounts"]
             )
+        )
+        self.assertTrue(
+            account_set["accounts"][0]["transactions"][1]["pending"]
         )
         self.assertLess(
             float(account_set["accounts"][0]["transactions"][0]["amount"]),

@@ -140,7 +140,11 @@ class TransactionsClient:
                 "[ERROR] Missing required transaction fields",
                 transaction,
             )
-            return CreationResult(is_successful=False, is_duplicate=False, message="Missing required transaction fields"), 
+            return CreationResult(
+                is_successful=False,
+                is_duplicate=False,
+                message="Missing required transaction fields",
+            )
             #raise ValueError("Missing required transaction fields")
         
         # checking if the transaction exists
@@ -154,6 +158,18 @@ class TransactionsClient:
 
         payload = {"transaction": transaction.to_json()}
         self._log_transaction("[CREATE] Creating transaction", transaction)
-        self.base.post("/transactions", json=payload)
+        response = self.base.post("/transactions", json=payload)
         log("Transaction created")
-        return CreationResult(is_successful=True, is_duplicate=False, message="Transaction created successfully")
+        external_id = None
+        if isinstance(response, dict):
+            created_transaction = response.get("transaction", response)
+            if isinstance(created_transaction, dict):
+                value = created_transaction.get("id")
+                if value is not None:
+                    external_id = str(value)
+        return CreationResult(
+            is_successful=True,
+            is_duplicate=False,
+            message="Transaction created successfully",
+            external_id=external_id,
+        )

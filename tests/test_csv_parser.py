@@ -295,7 +295,22 @@ class CsvParserTests(unittest.TestCase):
         api_client.create_transaction.return_value = SimpleNamespace(
             is_duplicate=False,
             is_successful=True,
+            message="created",
         )
+        stored_transactions = []
+
+        def store_transaction(**values):
+            transaction = SimpleNamespace(
+                id=len(stored_transactions) + 1,
+                delivery_mode=values["delivery_mode"],
+                delivery_status="pending",
+                date=values["date"],
+                amount=values["amount"],
+                description=values["description"],
+            )
+            stored_transactions.append(transaction)
+            return transaction, True
+
         archive_path = os.path.join(self.temp_dir.name, "processed.csv")
         processor = OFXProcessor(
             parser=Parser(),
@@ -312,23 +327,38 @@ class CsvParserTests(unittest.TestCase):
             patch(
                 "worker.processors.ofx_processor.archive_file",
                 return_value=archive_path,
+            ) as archive,
+            patch(
+                "worker.processors.ofx_processor.store_imported_transaction",
+                side_effect=store_transaction,
             ),
-            patch("worker.processors.ofx_processor.create_transaction") as create,
+            patch("worker.processors.ofx_processor.update_delivery_result") as update,
             patch("worker.processors.ofx_processor.upsert_account_sync"),
             patch("worker.processors.ofx_processor.log"),
         ):
             processor.process(path)
 
-        self.assertEqual(create.call_count, 2)
+        self.assertEqual(api_client.create_transaction.call_count, 2)
         created_account_ids = {
-            call.args[1].account_id for call in create.call_args_list
+            call.kwargs["transaction"].account_id
+            for call in api_client.create_transaction.call_args_list
         }
         self.assertEqual(created_account_ids, {"sure-123"})
+        self.assertEqual(update.call_count, 2)
+        self.assertEqual(
+            archive.call_args.args[4].strftime("%d%b%Y"),
+            "01Jun2026",
+        )
+        self.assertEqual(
+            archive.call_args.args[5].strftime("%d%b%Y"),
+            "02Jun2026",
+        )
         api_client.get_accounts.assert_not_called()
+        api_client.get_transactions_by_date.assert_not_called()
         self.assertTrue(os.path.isfile(archive_path))
         self.assertFalse(os.path.exists(metadata_path))
 
-    def test_worker_does_not_push_simplefin_accounts(self):
+    def test_worker_persists_simplefin_accounts_without_pushing(self):
         self._write_config({"checking": self._template()})
         path = os.path.join(self.temp_dir.name, "uploaded-checking.csv")
         with open(path, "w", encoding="utf-8", newline="") as csv_file:
@@ -337,13 +367,15 @@ class CsvParserTests(unittest.TestCase):
                 "Posted Date,Description,Amount,Reference,Account Number\n"
                 "01/06/2026,Coffee,-12.50,txn-1,123456\n"
             )
+        with open(csv_metadata_path(path), "w", encoding="utf-8") as metadata_file:
+            json.dump({"csv_template": "checking"}, metadata_file)
         mapping = account_config.load_accounts()[0].model_copy(
             update={
                 "delivery_mode": "simplefin",
                 "sure_account_id": None,
             }
         )
-        archive_path = os.path.join(self.temp_dir.name, "failed.csv")
+        archive_path = os.path.join(self.temp_dir.name, "processed.csv")
         api_client = Mock()
         processor = OFXProcessor(
             parser=Parser(),
@@ -352,18 +384,35 @@ class CsvParserTests(unittest.TestCase):
             stats=Mock(),
         )
 
+        store = Mock(return_value=(
+            SimpleNamespace(
+                id=1,
+                delivery_mode="simplefin",
+                delivery_status=None,
+                date="2026-06-01",
+                amount="-12.50",
+                description="Coffee",
+            ),
+            True,
+        ))
         with (
             patch("worker.processors.ofx_processor.move", side_effect=os.replace),
             patch(
                 "worker.processors.ofx_processor.archive_file",
                 return_value=archive_path,
             ),
+            patch(
+                "worker.processors.ofx_processor.store_imported_transaction",
+                store,
+            ),
+            patch("worker.processors.ofx_processor.upsert_account_sync"),
             patch("worker.processors.ofx_processor.log"),
         ):
             processor.process(path)
 
         api_client.create_transaction.assert_not_called()
         api_client.get_transactions_by_date.assert_not_called()
+        store.assert_called_once()
         self.assertTrue(os.path.isfile(archive_path))
 
     def test_simplefin_mapping_does_not_require_sure_account_id(self):

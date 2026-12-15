@@ -14,7 +14,6 @@ from core.helpers.logger import (
 )
 from core.config import CONSUME_PATH, PROCESSED_DIR, FAILED_DIR, API_URL, API_KEY, DATA_PATH
 from core.db import init_db
-from core.services.transaction_service import truncate_transactions
 from core.clients.api_client import ApiClient
 from core.models.stats import AppStats
 from core.services.account_service import get_account_sync, get_accounts
@@ -91,10 +90,6 @@ def run_worker(
 ):
     if dry_run and watch:
         raise ValueError("Dry run is only supported by worker process")
-    if not API_URL:
-        raise ValueError("API_URL environment variable is not set")
-    if not API_KEY:
-        raise ValueError("API_KEY environment variable is not set")
 
     dashboard = None
     if (
@@ -121,7 +116,7 @@ def run_worker(
 
 def _run_worker(watch, show_transactions, show_accounts, dry_run, dashboard):
     log("App started")
-    log("API config validated")
+    log("Worker configuration loaded")
 
     if dry_run:
         if not os.path.isdir(CONSUME_PATH):
@@ -139,24 +134,36 @@ def _run_worker(watch, show_transactions, show_accounts, dry_run, dashboard):
     log(f"Failed directory    : {FAILED_DIR}")
 
     parser = Parser()
-    api_client = ApiClient(base_url=API_URL, api_key=API_KEY)
-    if show_transactions:
-        api_client.transaction_client.log_transaction_details = False
-
     if not dry_run:
         init_db()
-        truncate_transactions()
-
-    log("Fetching Sure account information")
-    sure_accounts = api_client.get_accounts()
-    sure_account_ids = {str(account["id"]) for account in sure_accounts}
-    log(f"Found {len(sure_accounts)} Sure accounts")
 
     log("Retrieving mapped accounts")
     account_mappings = get_accounts()
     log(f"Found {len(account_mappings)} account mappings")
+    push_mappings = [
+        mapping
+        for mapping in account_mappings
+        if mapping.delivery_mode == "push"
+    ]
 
-    log("Validating account mappings against Sure accounts")
+    api_client = None
+    sure_account_ids = set()
+    if push_mappings:
+        if not API_URL:
+            raise ValueError("API_URL environment variable is not set")
+        if not API_KEY:
+            raise ValueError("API_KEY environment variable is not set")
+        api_client = ApiClient(base_url=API_URL, api_key=API_KEY)
+        if show_transactions:
+            api_client.transaction_client.log_transaction_details = False
+        log("Fetching Sure account information")
+        sure_accounts = api_client.get_accounts()
+        sure_account_ids = {str(account["id"]) for account in sure_accounts}
+        log(f"Found {len(sure_accounts)} Sure accounts")
+    elif account_mappings:
+        log("No Push accounts configured; Sure API is not required")
+
+    log("Validating account mappings")
     valid_mappings = {}
     invalid_mappings = []
 
