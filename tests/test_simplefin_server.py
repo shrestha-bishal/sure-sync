@@ -4,7 +4,8 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -109,6 +110,14 @@ class SimpleFINServerTests(unittest.TestCase):
             ),
         ]
         self.attempted_transaction_ids = []
+        self.balances = {
+            account.account_ref: SimpleNamespace(
+                amount=Decimal(f"{1000 + index}.25"),
+                as_of=date(2026, 12, 14),
+                source="bank",
+            )
+            for index, account in enumerate(self.account_mappings, start=1)
+        }
         self.app = self._create_app()
 
     def _transaction_loader(self, account_ref, start_date=None, end_date=None):
@@ -135,6 +144,7 @@ class SimpleFINServerTests(unittest.TestCase):
             account_loader=lambda: self.account_mappings,
             transaction_loader=self._transaction_loader,
             attempt_recorder=self._attempt_recorder,
+            balance_loader=lambda account_ref: self.balances[account_ref],
         )
 
     def _claim_access_url(self):
@@ -258,13 +268,24 @@ class SimpleFINServerTests(unittest.TestCase):
         )
         self.assertTrue(
             all(
-                account["balance"] in {"1064.70", "5390.01", "1725.00"}
+                account["balance"] in {"1001.25", "1002.25", "1003.25"}
                 for account in account_set["accounts"]
             )
         )
-        self.assertTrue(
-            all("balance-date" in account for account in account_set["accounts"])
-        )
+        self.assertTrue(all(
+            account["balance-date"] == int(
+                datetime(
+                    2026,
+                    12,
+                    14,
+                    23,
+                    59,
+                    59,
+                    tzinfo=timezone.utc,
+                ).timestamp()
+            )
+            for account in account_set["accounts"]
+        ))
         self.assertEqual(
             account_set["accounts"][0]["org"],
             {
@@ -316,6 +337,38 @@ class SimpleFINServerTests(unittest.TestCase):
         self.assertEqual(
             [account["name"] for account in accounts],
             ["Checking", "Travel"],
+        )
+
+    def test_accounts_omit_unknown_balances_and_report_errlist(self):
+        unknown_account = self.account_mappings[1]
+        self.balances[unknown_account.account_ref] = SimpleNamespace(
+            amount=None,
+            as_of=None,
+            source="unknown",
+        )
+        _, claim_url, _ = self._claim_access_url()
+        _, _, access_response = _asgi_request(self.app, "POST", claim_url)
+        access_url = urlsplit(access_response.decode("utf-8"))
+        credentials = base64.b64encode(
+            f"{access_url.username}:{access_url.password}".encode("utf-8")
+        ).decode("ascii")
+
+        status, _, response = _asgi_request(
+            self.app,
+            "GET",
+            "http://testserver/simplefin/accounts",
+            headers=[(b"authorization", f"Basic {credentials}".encode("ascii"))],
+        )
+
+        self.assertEqual(status, 200)
+        account_set = json.loads(response)
+        self.assertEqual(
+            [account["name"] for account in account_set["accounts"]],
+            ["Checking", "Travel"],
+        )
+        self.assertEqual(
+            account_set["errlist"],
+            ["Balance unavailable for account 'Savings'."],
         )
 
     def test_accounts_filters_dates_and_accepts_balances_only_and_version(self):
@@ -370,7 +423,7 @@ class SimpleFINServerTests(unittest.TestCase):
         )
         self.assertTrue(
             all(
-                account["balance"] in {"1064.70", "5390.01", "1725.00"}
+                account["balance"] in {"1001.25", "1002.25", "1003.25"}
                 for account in balances_accounts
             )
         )

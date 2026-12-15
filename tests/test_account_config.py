@@ -3,7 +3,9 @@ import errno
 import os
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi import HTTPException
@@ -280,6 +282,51 @@ class AccountConfigTests(unittest.TestCase):
             saved_config = yaml.safe_load(config_file)
         self.assertEqual(saved_config["csv_templates"], csv_templates)
 
+    def test_opening_balance_survives_account_config_round_trip(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            opening_balance={
+                "amount": "-1250.75",
+                "date": "2026-06-30",
+            },
+        )
+
+        account_config.save_accounts([account])
+        loaded = account_config.load_accounts()[0]
+
+        self.assertEqual(loaded.opening_balance.amount, Decimal("-1250.75"))
+        self.assertEqual(loaded.opening_balance.date, date(2026, 6, 30))
+
+    def test_saving_csv_account_preserves_opening_balance(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            csv_import={
+                "template": "checking",
+                "filename_pattern": "checking-*.csv",
+            },
+            opening_balance={
+                "amount": "500.00",
+                "date": "2026-06-30",
+            },
+        )
+
+        account_config.save_account_with_csv_template(
+            account,
+            previous_account_ref=None,
+            template_name="checking",
+            template={"delimiter": ","},
+        )
+
+        loaded = account_config.load_accounts()[0]
+        self.assertEqual(loaded.opening_balance.amount, Decimal("500.00"))
+        self.assertEqual(loaded.opening_balance.date, date(2026, 6, 30))
+
     def test_saving_csv_templates_preserves_account_config(self):
         account = Account(
             sure_account_id="42",
@@ -418,6 +465,14 @@ class AccountConfigTests(unittest.TestCase):
     def test_dashboard_and_mapping_editor_render_without_sure(self):
         from web import app as web_app
 
+        account_config.save_accounts([
+            Account(
+                bank_name="Example Bank",
+                account_id="simplefin-1234",
+                account_name="SimpleFIN Checking",
+                delivery_mode="simplefin",
+            )
+        ])
         request = Request({
             "type": "http",
             "http_version": "1.1",
@@ -431,11 +486,22 @@ class AccountConfigTests(unittest.TestCase):
             "client": ("testclient", 123),
         })
 
-        with patch.object(web_app, "api_client", None):
+        with (
+            patch.object(web_app, "api_client", None),
+            patch(
+                "web.app.get_balance",
+                return_value=SimpleNamespace(
+                    amount=Decimal("25.00"),
+                    as_of=date(2026, 6, 30),
+                    source="estimated",
+                ),
+            ),
+        ):
             dashboard = web_app.home(request)
             settings = web_app.accounts(request)
 
         self.assertIn("Sure API is not configured", dashboard.body.decode())
+        self.assertIn("25.00 · 2026-06-30 · estimated", dashboard.body.decode())
         self.assertIn('name="sure_account_id"', settings.body.decode())
         self.assertIn('type="text"', settings.body.decode())
         self.assertIn('name="delivery_mode"', settings.body.decode())

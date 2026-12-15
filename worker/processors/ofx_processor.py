@@ -14,6 +14,7 @@ from core.services.transaction_service import (
     store_imported_transaction,
     update_delivery_result,
 )
+from core.services.balance_service import save_bank_balance
 from core.services.account_service import get_accounts, upsert_account_sync
 from core.account_config import account_ref
 from core.helpers.transaction_fingerprint import (
@@ -89,6 +90,21 @@ class OFXProcessor:
 
                 account_name = mapping.account_name
                 bank_name = mapping.bank_name
+                if (
+                    data.get("account_balance") is not None
+                    and data.get("balance_as_of") is not None
+                ):
+                    try:
+                        save_bank_balance(
+                            mapping.account_ref,
+                            data["account_balance"],
+                            data["balance_as_of"],
+                        )
+                    except Exception:
+                        logger.exception(
+                            "Unable to save bank balance for account %s",
+                            mask_account_ref(mapping.bank_id, mapping.account_id),
+                        )
                 transaction_date = self._date_text(data.get("date"))
                 amount = Decimal(str(data.get("amount")))
                 nature = (

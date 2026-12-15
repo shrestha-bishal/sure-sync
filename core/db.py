@@ -10,6 +10,7 @@ from core.account_config import (
 )
 from core.models.account import Account
 from core.models.account_sync import AccountSync
+from core.models.account_balance import AccountBalance
 from core.models.transaction_db import Transaction
 from core.helpers.transaction_fingerprint import (
     signed_amount,
