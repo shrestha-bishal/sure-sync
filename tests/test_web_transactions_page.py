@@ -9,7 +9,7 @@ from starlette.requests import Request
 from web.app import transactions_page
 
 
-def _request(path):
+def _request(path, query_string=b""):
     return Request({
         "type": "http",
         "http_version": "1.1",
@@ -17,7 +17,7 @@ def _request(path):
         "scheme": "http",
         "path": path,
         "raw_path": path.encode("ascii"),
-        "query_string": b"",
+        "query_string": query_string,
         "headers": [],
         "server": ("testserver", 80),
         "client": ("testclient", 123),
@@ -63,13 +63,17 @@ class TransactionsPageTests(unittest.TestCase):
 
         with (
             patch("web.app.get_accounts", return_value=[account]),
-            patch("web.app.get_all_transactions", return_value=[older, latest]),
+            patch(
+                "web.app.get_transactions_page",
+                return_value=([latest, older], 2, 1, 1),
+            ),
         ):
             response = transactions_page(_request("/transactions"))
 
         html = response.body.decode("utf-8")
         self.assertIn("Latest transaction", html)
         self.assertIn('data-formatted-amount="2,500.00"', html)
+        self.assertIn('value=""', html)
         self.assertIn(
             '<span class="transaction-amount">2,500.00</span>',
             html,
@@ -100,14 +104,58 @@ class TransactionsPageTests(unittest.TestCase):
         self.assertNotIn("transaction-view-button", html)
         self.assertIn('href="/transactions"', html)
         self.assertIn('aria-current="page"', html)
-        self.assertNotIn("transactions-search", html)
-        self.assertNotIn("transactions-status-filter", html)
-        self.assertNotIn("transactions-mode-filter", html)
+        self.assertIn('id="transactions-search"', html)
+        self.assertNotIn('id="transactions-status"', html)
+        self.assertNotIn('class="transactions-search-button"', html)
+        self.assertIn("Showing 1", html)
+        self.assertIn("of 2", html)
         self.assertLess(
             html.index("Latest transaction"),
             html.index("Earlier transaction"),
         )
         self.assertNotIn('class="card', html)
+
+    def test_search_and_pagination_query_parameters_reach_database(self):
+        account = Account(
+            sure_account_id="sure-account",
+            bank_name="Test Bank",
+            account_id="account-123",
+            account_name="Everyday",
+            bank_id="test-bank",
+        )
+        transaction = _transaction(
+            26,
+            "Coffee",
+            datetime(2026, 12, 15, tzinfo=timezone.utc),
+        )
+        with (
+            patch("web.app.get_accounts", return_value=[account]),
+            patch(
+                "web.app.get_transactions_page",
+                return_value=([transaction], 26, 2, 2),
+            ) as get_page,
+        ):
+            response = transactions_page(
+                _request(
+                    "/transactions",
+                    b"q=everyday&page=2",
+                )
+            )
+
+        get_page.assert_called_once_with(
+            search_query="everyday",
+            matching_account_refs=["test-bank:account-123"],
+            page=2,
+            page_size=25,
+        )
+        html = response.body.decode("utf-8")
+        self.assertIn('value="everyday"', html)
+        self.assertNotIn("transactions-clear-link", html)
+        self.assertIn(
+            'href="/transactions?q=everyday&amp;page=1"',
+            html,
+        )
+        self.assertIn("Showing 26–26 of 26", html)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
@@ -165,6 +165,81 @@ def get_all_transactions(start_date=None, end_date=None):
         statement = statement.order_by(TransactionDb.created_at.asc())
         
         return session.exec(statement).all()
+
+
+def get_transactions_page(
+    *,
+    search_query="",
+    matching_account_refs=None,
+    page=1,
+    page_size=25,
+):
+    filters = []
+    if search_query:
+        escaped_query = (
+            search_query.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        pattern = f"%{escaped_query}%"
+        search_fields = [
+            TransactionDb.account_ref,
+            TransactionDb.amount,
+            TransactionDb.currency,
+            TransactionDb.date,
+            TransactionDb.description,
+            TransactionDb.delivery_mode,
+            TransactionDb.delivery_status,
+            TransactionDb.external_id,
+            TransactionDb.fingerprint,
+            TransactionDb.message,
+            TransactionDb.payee,
+            TransactionDb.source_format,
+            TransactionDb.source_transaction_id,
+        ]
+        search_conditions = [
+            field.ilike(pattern, escape="\\")
+            for field in search_fields
+        ]
+        amount_query = "".join(
+            character
+            for character in search_query
+            if character in "0123456789.+-"
+        )
+        if amount_query and amount_query != search_query:
+            search_conditions.append(
+                TransactionDb.amount.ilike(f"%{amount_query}%")
+            )
+        if matching_account_refs:
+            search_conditions.append(
+                TransactionDb.account_ref.in_(matching_account_refs)
+            )
+        filters.append(or_(*search_conditions))
+
+    page_size = max(1, page_size)
+    page = max(1, page)
+    with Session(engine) as session:
+        count_statement = (
+            select(func.count())
+            .select_from(TransactionDb)
+            .where(*filters)
+        )
+        total_count = session.exec(count_statement).one()
+        total_pages = max(1, (total_count + page_size - 1) // page_size)
+        page = min(page, total_pages)
+
+        statement = (
+            select(TransactionDb)
+            .where(*filters)
+            .order_by(
+                TransactionDb.created_at.desc(),
+                TransactionDb.id.desc(),
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        transactions = session.exec(statement).all()
+        return transactions, total_count, page, total_pages
 
 
 def get_transactions_updated_since(since):

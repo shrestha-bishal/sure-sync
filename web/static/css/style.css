@@ -184,6 +184,52 @@ body.accounts-page {
     font-size: 13px;
 }
 
+.transactions-toolbar {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.transactions-search-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+    min-width: 240px;
+    max-width: 640px;
+}
+
+.transactions-search-field input {
+    width: 100%;
+    height: 40px;
+    border: 1px solid var(--app-border-strong);
+    border-radius: var(--app-radius);
+    padding: 0 12px;
+    background: var(--app-surface);
+    color: var(--app-text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 400;
+}
+
+.transactions-search-field input:focus {
+    outline: none;
+    border-color: var(--app-accent);
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+}
+
+.transactions-search-field input[type="search"]::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    background-color: var(--app-text-secondary);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 4l8 8M12 4l-8 8' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 4l8 8M12 4l-8 8' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    cursor: pointer;
+}
+
 .transactions-record-count {
     display: flex;
     align-items: baseline;
@@ -309,6 +355,87 @@ body.accounts-page {
     padding: 40px 12px;
     color: #64748b;
     text-align: center;
+}
+
+.transactions-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 2px 0;
+}
+
+.transactions-pagination-summary {
+    margin: 0;
+    color: var(--app-text-secondary);
+    font-size: 13px;
+}
+
+.transactions-pagination-controls,
+.transactions-page-numbers {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.transactions-page-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    height: 34px;
+    border: 1px solid transparent;
+    border-radius: var(--app-radius);
+    padding: 0 9px;
+    color: var(--app-text-secondary);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.transactions-page-link-content {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 100%;
+}
+
+.transactions-page-link-content i {
+    display: block;
+    font-size: 10px;
+    line-height: 1;
+}
+
+.transactions-page-link-content span {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    line-height: 1;
+}
+
+a.transactions-page-link:hover {
+    border-color: var(--app-border);
+    background: var(--app-surface-muted);
+    color: var(--app-text);
+}
+
+.transactions-page-link.is-current {
+    border-color: #e0e7ff;
+    background: #eef2ff;
+    color: var(--app-accent);
+    font-weight: 600;
+}
+
+.transactions-page-link.is-disabled {
+    color: var(--app-text-muted);
+}
+
+.transactions-page-ellipsis {
+    padding: 0 4px;
+    color: var(--app-text-muted);
 }
 
 .transaction-details-backdrop {
@@ -2162,6 +2289,28 @@ body.transaction-details-open {
 
     .transactions-page-header h1 {
         font-size: 21px;
+    }
+
+    .transactions-toolbar {
+        flex-wrap: wrap;
+    }
+
+    .transactions-search-field {
+        flex-basis: 100%;
+        min-width: 0;
+    }
+
+    .transactions-pagination {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .transactions-pagination-controls {
+        justify-content: space-between;
+    }
+
+    .transactions-page-numbers {
+        gap: 2px;
     }
 
     .dashboard-sidebar {

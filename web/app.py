@@ -4,7 +4,7 @@ import binascii
 import hmac
 import hashlib
 import time
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode
 from pathlib import Path
 from decimal import Decimal
 from core.helpers.logger import mask_account_ref, redact_secrets
@@ -28,7 +28,7 @@ from web.routes.api import (
 )
 from core.services.account_service import get_accounts
 from core.services.balance_service import get_balance
-from core.services.transaction_service import get_all_transactions
+from core.services.transaction_service import get_transactions_page
 from core.db import init_db
 from datetime import datetime
 from requests.exceptions import RequestException
@@ -38,6 +38,8 @@ app.include_router(api_router)
 
 SESSION_COOKIE = "sure_sync_session"
 SESSION_MAX_AGE = 12 * 60 * 60
+TRANSACTIONS_PAGE_SIZE = 25
+TRANSACTIONS_SEARCH_LIMIT = 100
 
 
 def _session_token():
@@ -356,11 +358,80 @@ def transactions_page(request: Request):
         )
         for account in accounts
     }
-    transactions = list(reversed(get_all_transactions()))
+    search_query = request.query_params.get("q", "").strip()[
+        :TRANSACTIONS_SEARCH_LIMIT
+    ]
+
+    try:
+        requested_page = max(1, int(request.query_params.get("page", "1")))
+    except ValueError:
+        requested_page = 1
+
+    matching_account_refs = []
+    if search_query:
+        normalized_query = search_query.casefold()
+        matching_account_refs = [
+            account.account_ref
+            for account in accounts
+            if normalized_query in " ".join(
+                filter(None, (
+                    account.account_name,
+                    account.bank_name,
+                    account.bank_id,
+                    account.account_id,
+                ))
+            ).casefold()
+        ]
+
+    (
+        transactions,
+        total_count,
+        current_page,
+        total_pages,
+    ) = get_transactions_page(
+        search_query=search_query,
+        matching_account_refs=matching_account_refs,
+        page=requested_page,
+        page_size=TRANSACTIONS_PAGE_SIZE,
+    )
     formatted_amounts = [
         format(Decimal(transaction.amount), ",.2f")
         for transaction in transactions
     ]
+
+    def page_url(page_number):
+        parameters = {}
+        if search_query:
+            parameters["q"] = search_query
+        parameters["page"] = page_number
+        return f"/transactions?{urlencode(parameters)}"
+
+    pagination_pages = []
+    first_page = max(1, current_page - 2)
+    last_page = min(total_pages, current_page + 2)
+    if first_page > 1:
+        pagination_pages.append({
+            "number": 1,
+            "url": page_url(1),
+            "current": current_page == 1,
+        })
+        if first_page > 2:
+            pagination_pages.append({"ellipsis": True})
+    for page_number in range(first_page, last_page + 1):
+        pagination_pages.append({
+            "number": page_number,
+            "url": page_url(page_number),
+            "current": page_number == current_page,
+        })
+    if last_page < total_pages:
+        if last_page < total_pages - 1:
+            pagination_pages.append({"ellipsis": True})
+        pagination_pages.append({
+            "number": total_pages,
+            "url": page_url(total_pages),
+            "current": current_page == total_pages,
+        })
+
     return templates.TemplateResponse(
         request=request,
         name="transactions.html",
@@ -369,6 +440,28 @@ def transactions_page(request: Request):
             "formatted_amounts": formatted_amounts,
             "account_names": account_names,
             "account_ref_masks": account_ref_masks,
+            "search_query": search_query,
+            "total_count": total_count,
+            "current_page": current_page,
+            "total_pages": total_pages,
+            "first_result": (
+                (current_page - 1) * TRANSACTIONS_PAGE_SIZE + 1
+                if total_count
+                else 0
+            ),
+            "last_result": min(
+                current_page * TRANSACTIONS_PAGE_SIZE,
+                total_count,
+            ),
+            "pagination_pages": pagination_pages,
+            "previous_page_url": (
+                page_url(current_page - 1) if current_page > 1 else None
+            ),
+            "next_page_url": (
+                page_url(current_page + 1)
+                if current_page < total_pages
+                else None
+            ),
             "auth_enabled": bool(WEB_USERNAME and WEB_PASSWORD),
         },
     )

@@ -3,7 +3,19 @@
     const panel = document.getElementById('transaction-details-panel');
     const backdrop = document.getElementById('transaction-details-backdrop');
     const closeButton = document.getElementById('transaction-details-close');
+    const searchForm = document.querySelector('.transactions-toolbar');
+    const searchInput = document.getElementById('transactions-search');
     if (!tableBody || !panel || !backdrop || !closeButton) return;
+
+    if (searchForm && searchInput) {
+        let searchTimeout;
+        searchInput.addEventListener('input', () => {
+            window.clearTimeout(searchTimeout);
+            searchTimeout = window.setTimeout(() => {
+                searchForm.requestSubmit();
+            }, 500);
+        });
+    }
 
     function formatTransactionAmounts() {
         const numericPartTypes = new Set(['integer', 'group', 'decimal', 'fraction']);

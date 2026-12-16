@@ -36,6 +36,7 @@ class TransactionServiceTests(unittest.TestCase):
         source_id=None,
         is_pending=False,
         amount="-12.50",
+        description="Coffee",
     ):
         return transaction_service.store_imported_transaction(
             account_ref="bank:account",
@@ -43,13 +44,69 @@ class TransactionServiceTests(unittest.TestCase):
             source_transaction_id=source_id,
             fingerprint=fingerprint,
             date="2026-12-14",
-            description="Coffee",
+            description=description,
             amount=amount,
             currency="AUD",
             payee=None,
             is_pending=is_pending,
             delivery_mode=mode,
         )
+
+    def test_transaction_search_is_applied_before_pagination(self):
+        first, _ = self._store(
+            fingerprint="v1:coffee-beans",
+            description="Coffee beans",
+            amount="-2.00",
+        )
+        self._store(
+            fingerprint="v1:coffee-subscription",
+            description="Coffee subscription",
+            amount="-3.00",
+        )
+        self._store(
+            fingerprint="v1:tea",
+            description="Tea",
+            amount="-1.00",
+        )
+        transaction_service.update_delivery_result(first.id, "sent")
+
+        first_page, total_count, page, total_pages = (
+            transaction_service.get_transactions_page(
+                search_query="coffee",
+                page=1,
+                page_size=1,
+            )
+        )
+        second_page, _, second_page_number, _ = (
+            transaction_service.get_transactions_page(
+                search_query="coffee",
+                page=2,
+                page_size=1,
+            )
+        )
+        self.assertEqual(total_count, 2)
+        self.assertEqual(page, 1)
+        self.assertEqual(total_pages, 2)
+        self.assertEqual(second_page_number, 2)
+        self.assertEqual(len(first_page), 1)
+        self.assertEqual(len(second_page), 1)
+        self.assertNotEqual(first_page[0].id, second_page[0].id)
+
+    def test_transaction_search_matches_grouped_amount_input(self):
+        transaction, _ = self._store(
+            fingerprint="v1:rent",
+            description="Rent",
+            amount="2500.00",
+        )
+
+        results, total_count, _, _ = (
+            transaction_service.get_transactions_page(
+                search_query="$2,500.00",
+            )
+        )
+
+        self.assertEqual(total_count, 1)
+        self.assertEqual(results[0].id, transaction.id)
 
     def test_import_is_deduplicated_and_keeps_exact_amount_text(self):
         first, created = self._store()

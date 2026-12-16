@@ -10,10 +10,24 @@
                 <p>Review imported transactions across your accounts. Select a transaction to view its details.</p>
             </div>
             <div class="transactions-record-count">
-                <span>{{ transactions | length }}</span>
+                <span>{{ total_count }}</span>
                 <span>transactions</span>
             </div>
         </header>
+
+        <form class="transactions-toolbar" method="get" action="/transactions" role="search">
+            <label class="transactions-search-field" for="transactions-search">
+                <span class="inline-label">Search transactions</span>
+                <input
+                    id="transactions-search"
+                    name="q"
+                    type="search"
+                    value="{{ search_query }}"
+                    maxlength="100"
+                    placeholder="Description, account, amount, reference..."
+                >
+            </label>
+        </form>
 
         <div class="transactions-table-wrapper">
             <table class="transactions-table">
@@ -78,12 +92,69 @@
                         </tr>
                     {% else %}
                         <tr id="transactions-empty-state">
-                            <td colspan="5">No transactions have been imported yet.</td>
+                            <td colspan="5">
+                                {% if search_query %}
+                                    No transactions match these filters.
+                                {% else %}
+                                    No transactions have been imported yet.
+                                {% endif %}
+                            </td>
                         </tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
+
+        <footer class="transactions-pagination">
+            <p class="transactions-pagination-summary">
+                Showing {{ first_result }}–{{ last_result }} of {{ total_count }}
+            </p>
+            {% if total_pages > 1 %}
+                <nav class="transactions-pagination-controls" aria-label="Transactions pagination">
+                    {% if previous_page_url %}
+                        <a class="transactions-page-link transactions-page-previous" href="{{ previous_page_url }}" rel="prev">
+                            <span class="transactions-page-link-content">
+                                <i class="fa-solid fa-angle-left" aria-hidden="true"></i>
+                                <span>Previous</span>
+                            </span>
+                        </a>
+                    {% else %}
+                        <span class="transactions-page-link transactions-page-previous is-disabled" aria-disabled="true">
+                            <span class="transactions-page-link-content">
+                                <i class="fa-solid fa-angle-left" aria-hidden="true"></i>
+                                <span>Previous</span>
+                            </span>
+                        </span>
+                    {% endif %}
+                    <div class="transactions-page-numbers">
+                        {% for page_item in pagination_pages %}
+                            {% if page_item.ellipsis %}
+                                <span class="transactions-page-ellipsis" aria-hidden="true">&hellip;</span>
+                            {% elif page_item.current %}
+                                <span class="transactions-page-link is-current" aria-current="page">{{ page_item.number }}</span>
+                            {% else %}
+                                <a class="transactions-page-link" href="{{ page_item.url }}" aria-label="Page {{ page_item.number }}">{{ page_item.number }}</a>
+                            {% endif %}
+                        {% endfor %}
+                    </div>
+                    {% if next_page_url %}
+                        <a class="transactions-page-link transactions-page-next" href="{{ next_page_url }}" rel="next">
+                            <span class="transactions-page-link-content">
+                                <span>Next</span>
+                                <i class="fa-solid fa-angle-right" aria-hidden="true"></i>
+                            </span>
+                        </a>
+                    {% else %}
+                        <span class="transactions-page-link transactions-page-next is-disabled" aria-disabled="true">
+                            <span class="transactions-page-link-content">
+                                <span>Next</span>
+                                <i class="fa-solid fa-angle-right" aria-hidden="true"></i>
+                            </span>
+                        </span>
+                    {% endif %}
+                </nav>
+            {% endif %}
+        </footer>
 
         <div
             class="transaction-details-backdrop"
