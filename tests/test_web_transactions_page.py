@@ -73,6 +73,9 @@ class TransactionsPageTests(unittest.TestCase):
         self.assertIn("Sent", html)
         self.assertIn('href="/transactions"', html)
         self.assertIn('aria-current="page"', html)
+        self.assertNotIn("transactions-search", html)
+        self.assertNotIn("transactions-status-filter", html)
+        self.assertNotIn("transactions-mode-filter", html)
         self.assertLess(
             html.index("Latest transaction"),
             html.index("Earlier transaction"),

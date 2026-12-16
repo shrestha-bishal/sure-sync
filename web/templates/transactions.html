@@ -9,46 +9,11 @@
                 <h1 id="transactions-title">Transactions</h1>
                 <p>Imported transaction activity across your accounts.</p>
             </div>
-            <div class="transactions-record-count" aria-live="polite">
-                <span id="transactions-visible-count">{{ transactions | length }}</span>
+            <div class="transactions-record-count">
+                <span>{{ transactions | length }}</span>
                 <span>transactions</span>
             </div>
         </header>
-
-        <div class="transactions-toolbar">
-            <label class="transactions-search">
-                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-                <span class="visually-hidden">Search transactions</span>
-                <input
-                    id="transactions-search"
-                    type="search"
-                    placeholder="Search transactions"
-                    autocomplete="off"
-                >
-            </label>
-
-            <label class="transactions-filter">
-                <span>Status</span>
-                <select id="transactions-status-filter">
-                    <option value="all">All statuses</option>
-                    <option value="sent">Sent</option>
-                    <option value="failed">Failed</option>
-                    <option value="duplicate">Duplicate</option>
-                    <option value="pending">Pending</option>
-                    <option value="available">SimpleFIN</option>
-                    <option value="unknown">Not recorded</option>
-                </select>
-            </label>
-
-            <label class="transactions-filter">
-                <span>Delivery</span>
-                <select id="transactions-mode-filter">
-                    <option value="all">All methods</option>
-                    <option value="push">Push to Sure</option>
-                    <option value="simplefin">SimpleFIN</option>
-                </select>
-            </label>
-        </div>
 
         <div class="transactions-table-wrapper">
             <table class="transactions-table">
@@ -64,14 +29,10 @@
                         <th scope="col">Last attempt</th>
                     </tr>
                 </thead>
-                <tbody id="transactions-tbody">
+                <tbody>
                     {% for transaction in transactions %}
                         {% set status = transaction.delivery_status or ('available' if transaction.delivery_mode == 'simplefin' else 'unknown') %}
-                        <tr
-                            data-transaction-row
-                            data-status="{{ status }}"
-                            data-mode="{{ transaction.delivery_mode }}"
-                        >
+                        <tr>
                             <td>
                                 <time datetime="{{ transaction.date }}">{{ transaction.date }}</time>
                                 <small>Added {{ transaction.created_at.strftime('%d %b %Y, %H:%M') }}</small>
@@ -128,14 +89,8 @@
                             <td colspan="8">No transactions have been imported yet.</td>
                         </tr>
                     {% endfor %}
-                    {% if transactions %}
-                        <tr id="transactions-empty-state" hidden>
-                            <td colspan="8">No transactions match these filters.</td>
-                        </tr>
-                    {% endif %}
                 </tbody>
             </table>
         </div>
     </section>
-    <script src="/static/js/transactions.js" defer></script>
 {% endblock %}
