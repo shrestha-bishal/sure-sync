@@ -348,10 +348,15 @@ def _initialize(args) -> int:
 
 
 def _validate_config(paths) -> int:
-    from core.account_config import load_accounts
+    from core.account_config import (
+        accounts_with_non_past_opening_balance_date,
+        accounts_missing_opening_balance,
+        load_accounts,
+    )
     from core.clients.api_client import ApiClient
 
     errors = []
+    warnings = []
     if not paths["config"].is_file():
         errors.append(f"Config file not found: {paths['config']}")
         accounts = []
@@ -361,6 +366,20 @@ def _validate_config(paths) -> int:
         except (OSError, ValueError, YAMLError) as error:
             errors.append(f"Invalid account configuration: {error}")
             accounts = []
+        else:
+            warnings = [
+                f"Account mapping '{account_ref}' has no decided opening_balance; "
+                "treating it as 'none'."
+                for account_ref in accounts_missing_opening_balance()
+            ]
+            warnings.extend(
+                f"Account mapping '{account_ref}' has an opening_balance date "
+                "that is today or in the future; dashboard saves require a "
+                "completed day."
+                for account_ref in accounts_with_non_past_opening_balance_date(
+                    accounts
+                )
+            )
 
     api_url = os.environ.get("API_URL", "").strip()
     parsed_url = urlparse(api_url)
@@ -403,6 +422,8 @@ def _validate_config(paths) -> int:
                     "Sure accounts not returned by the API."
                 )
 
+    for warning in warnings:
+        print(f"WARNING: {redact_secrets(warning)}")
     if errors:
         for error in errors:
             print(f"ERROR: {redact_secrets(error)}", file=sys.stderr)

@@ -300,7 +300,10 @@ class CliTests(unittest.TestCase):
                 "    bank_name: 'Example Bank'\n"
                 "    account_id: 'acct-1234'\n"
                 "    account_name: 'Everyday'\n"
-                "    bank_id: 'bank-01'\n",
+                "    bank_id: 'bank-01'\n"
+                "    opening_balance:\n"
+                "      amount: '125.50'\n"
+                "      date: '2026-06-30'\n",
                 encoding="utf-8",
             )
 
@@ -378,6 +381,71 @@ class CliTests(unittest.TestCase):
                 result = cli._validate_config(paths)
 
             self.assertEqual(result, 0)
+            self.assertIn("WARNING:", output.getvalue())
+            self.assertIn("treating it as 'none'", output.getvalue())
+            self.assertIn("Configuration is valid.", output.getvalue())
+
+    def test_config_validate_warns_about_today_and_future_balance_dates(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            today = date.today()
+            tomorrow = today.fromordinal(today.toordinal() + 1)
+            config_path = root / "config.yml"
+            config_path.write_text(
+                "accounts:\n"
+                "  - sure_account_id: 'sure-today'\n"
+                "    bank_name: 'Example Bank'\n"
+                "    account_id: 'today'\n"
+                "    account_name: 'Today'\n"
+                "    opening_balance:\n"
+                "      amount: '100.00'\n"
+                f"      date: '{today.isoformat()}'\n"
+                "  - sure_account_id: 'sure-future'\n"
+                "    bank_name: 'Example Bank'\n"
+                "    account_id: 'future'\n"
+                "    account_name: 'Future'\n"
+                "    opening_balance:\n"
+                "      amount: '100.00'\n"
+                f"      date: '{tomorrow.isoformat()}'\n",
+                encoding="utf-8",
+            )
+            data_path = root / "data"
+            consume_path = root / "consume"
+            data_path.mkdir()
+            consume_path.mkdir()
+            paths = {
+                "config": config_path,
+                "data": data_path,
+                "consume": consume_path,
+            }
+
+            from core import account_config
+            from core.clients.api_client import ApiClient
+
+            with (
+                patch.object(account_config, "CONFIG_PATH", str(config_path)),
+                patch.dict(
+                    os.environ,
+                    {
+                        "API_URL": "https://sure.example/api/v1/",
+                        "API_KEY": "test-key",
+                    },
+                    clear=True,
+                ),
+                patch.object(
+                    ApiClient,
+                    "get_accounts",
+                    return_value=[
+                        {"id": "sure-today"},
+                        {"id": "sure-future"},
+                    ],
+                ),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+            ):
+                result = cli._validate_config(paths)
+
+            self.assertEqual(result, 0)
+            self.assertEqual(output.getvalue().count("today or in the future"), 2)
             self.assertIn("Configuration is valid.", output.getvalue())
 
 

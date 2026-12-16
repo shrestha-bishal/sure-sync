@@ -2,11 +2,18 @@ import errno
 import os
 import tempfile
 from contextlib import contextmanager
+from datetime import date
 
 import yaml
 
 from core.config import CONFIG_PATH
-from core.models.account import Account, CsvImport, account_ref
+from core.models.account import (
+    Account,
+    CsvImport,
+    OpeningBalance,
+    OpeningBalanceChoice,
+    account_ref,
+)
 
 
 @contextmanager
@@ -43,6 +50,25 @@ def _normalize_account(account: Account) -> Account:
     return Account.model_validate(data)
 
 
+def validate_dashboard_opening_balance_date(opening_balance) -> None:
+    if (
+        isinstance(opening_balance, OpeningBalance)
+        and opening_balance.date >= date.today()
+    ):
+        raise ValueError("Opening balance date must be before today")
+
+
+def accounts_with_non_past_opening_balance_date(
+    accounts: list[Account],
+) -> list[str]:
+    return [
+        account.account_ref
+        for account in accounts
+        if isinstance(account.opening_balance, OpeningBalance)
+        and account.opening_balance.date >= date.today()
+    ]
+
+
 def _read_config():
     with open(CONFIG_PATH, "r", encoding="utf-8") as config_file:
         with _file_lock(config_file, exclusive=False):
@@ -64,6 +90,13 @@ def load_accounts() -> list[Account]:
     accounts = []
     refs = set()
     for raw_account in raw_accounts:
+        if isinstance(raw_account, dict):
+            raw_account = dict(raw_account)
+            if (
+                raw_account.get("opening_balance") is None
+                or raw_account.get("opening_balance") == ""
+            ):
+                raw_account["opening_balance"] = "none"
         account = _normalize_account(Account.model_validate(raw_account))
         if account.delivery_mode == "push" and not account.sure_account_id:
             raise ValueError("Each account mapping requires sure_account_id")
@@ -75,6 +108,27 @@ def load_accounts() -> list[Account]:
         accounts.append(account)
 
     return accounts
+
+
+def accounts_missing_opening_balance() -> list[str]:
+    data = _read_config()
+    if data is None or not isinstance(data, dict):
+        return []
+
+    raw_accounts = data.get("accounts")
+    if not isinstance(raw_accounts, list):
+        return []
+
+    return [
+        account_ref(raw_account.get("bank_id"), raw_account["account_id"])
+        for raw_account in raw_accounts
+        if isinstance(raw_account, dict)
+        and (
+            "opening_balance" not in raw_account
+            or raw_account.get("opening_balance") is None
+            or raw_account.get("opening_balance") == ""
+        )
+    ]
 
 
 def load_csv_templates() -> dict:
@@ -307,6 +361,7 @@ def save_csv_template_for_account(
     template_name: str,
     template: dict,
     selected_account_ref: str,
+    opening_balance: OpeningBalanceChoice,
 ) -> dict:
     config = _load_config_for_update()
     raw_accounts = config.get("accounts")
@@ -351,14 +406,15 @@ def save_csv_template_for_account(
             )
 
     selected_account = accounts[selected_index]
-    accounts[selected_index] = selected_account.model_copy(
-        update={
-            "csv_import": CsvImport(
-                template=template_name,
-                filename_pattern=filename_pattern,
-            )
-        }
+    selected_account_data = selected_account.model_dump()
+    selected_account_data["opening_balance"] = opening_balance
+    selected_account_data["csv_import"] = CsvImport(
+        template=template_name,
+        filename_pattern=filename_pattern,
     )
+    updated_account = Account.model_validate(selected_account_data)
+    validate_dashboard_opening_balance_date(updated_account.opening_balance)
+    accounts[selected_index] = _normalize_account(updated_account)
     _validate_csv_import_patterns(accounts)
 
     templates = config.get("csv_templates", {})

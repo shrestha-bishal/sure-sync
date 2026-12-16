@@ -7,6 +7,7 @@ from sqlmodel import Session, select
 
 from core.account_config import load_accounts
 from core.db import engine
+from core.models.account import OpeningBalance
 from core.models.account_balance import AccountBalance
 from core.models.transaction_db import Transaction
 
@@ -56,6 +57,11 @@ def save_bank_balance(account_ref, amount, as_of):
             session.rollback()
             return save_bank_balance(account_ref, amount, as_of)
         return True
+
+
+def has_bank_reported_balance(account_ref: str) -> bool:
+    with Session(engine) as session:
+        return session.get(AccountBalance, account_ref) is not None
 
 
 def get_balance(account_ref):
@@ -109,7 +115,7 @@ def get_balance(account_ref):
             if account is not None
             else None
         )
-        if opening_balance is None:
+        if not isinstance(opening_balance, OpeningBalance):
             return Balance(amount=None, as_of=None, source="unknown")
 
         transactions = session.exec(

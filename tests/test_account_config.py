@@ -3,7 +3,7 @@ import errno
 import os
 import tempfile
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -142,6 +142,7 @@ class AccountConfigTests(unittest.TestCase):
             account_id="123456789",
             account_name="Everyday",
             bank_id="",
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
 
         account_config.save_accounts([account])
@@ -161,6 +162,7 @@ class AccountConfigTests(unittest.TestCase):
                 "template": "checking",
                 "filename_pattern": "checking-*.csv",
             },
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
 
         account_config.save_accounts([account])
@@ -181,6 +183,7 @@ class AccountConfigTests(unittest.TestCase):
             bank_name="Example Bank",
             account_id="123456789",
             account_name="Everyday",
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
 
         account_config.save_accounts([account])
@@ -204,12 +207,124 @@ class AccountConfigTests(unittest.TestCase):
                         "bank_name": "Example Bank",
                         "account_id": "123456789",
                         "account_name": "Everyday",
+                        "opening_balance": {
+                            "amount": "100.00",
+                            "date": "2026-01-01",
+                        },
                     }]
                 },
                 config_file,
             )
 
         self.assertEqual(account_config.load_accounts()[0].delivery_mode, "push")
+
+    def test_existing_yaml_without_opening_balance_defaults_to_none(self):
+        with open(self.config_path, "w", encoding="utf-8") as config_file:
+            yaml.safe_dump(
+                {
+                    "accounts": [{
+                        "sure_account_id": "42",
+                        "bank_name": "Example Bank",
+                        "account_id": "123456789",
+                        "account_name": "Everyday",
+                    }]
+                },
+                config_file,
+            )
+
+        self.assertEqual(
+            account_config.load_accounts()[0].opening_balance,
+            "none",
+        )
+
+    def test_null_and_empty_opening_balances_are_undecided(self):
+        account_fields = {
+            "sure_account_id": "42",
+            "bank_name": "Example Bank",
+            "account_id": "123456789",
+            "account_name": "Everyday",
+        }
+        cases = [
+            account_fields,
+            {**account_fields, "opening_balance": None},
+            {**account_fields, "opening_balance": ""},
+        ]
+
+        for raw_account in cases:
+            with self.subTest(opening_balance=raw_account.get("opening_balance")):
+                with open(self.config_path, "w", encoding="utf-8") as config_file:
+                    yaml.safe_dump({"accounts": [raw_account]}, config_file)
+
+                loaded = account_config.load_accounts()[0]
+
+                self.assertEqual(loaded.opening_balance, "none")
+                self.assertEqual(
+                    account_config.accounts_missing_opening_balance(),
+                    [":123456789"],
+                )
+
+    def test_explicit_none_opening_balance_is_accepted(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            opening_balance="none",
+        )
+
+        account_config.save_accounts([account])
+
+        self.assertEqual(
+            account_config.load_accounts()[0].opening_balance,
+            "none",
+        )
+
+    def test_invalid_opening_balance_choice_is_rejected(self):
+        with self.assertRaises(ValueError):
+            Account(
+                sure_account_id="42",
+                bank_name="Example Bank",
+                account_id="123456789",
+                account_name="Everyday",
+                opening_balance="unknown",
+            )
+
+    def test_zero_opening_balance_is_valid(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="123456789",
+            account_name="Everyday",
+            opening_balance={
+                "amount": "0.00",
+                "date": "2026-01-01",
+            },
+        )
+
+        self.assertEqual(account.opening_balance.amount, Decimal("0.00"))
+
+    def test_config_loads_opening_balances_dated_today_or_in_future(self):
+        for opening_date in (date.today(), date.today() + timedelta(days=1)):
+            with self.subTest(opening_date=opening_date):
+                with open(self.config_path, "w", encoding="utf-8") as config_file:
+                    yaml.safe_dump(
+                        {
+                            "accounts": [{
+                                "sure_account_id": "42",
+                                "bank_name": "Example Bank",
+                                "account_id": "123456789",
+                                "account_name": "Everyday",
+                                "opening_balance": {
+                                    "amount": "100.00",
+                                    "date": opening_date.isoformat(),
+                                },
+                            }],
+                        },
+                        config_file,
+                    )
+
+                loaded = account_config.load_accounts()
+                self.assertEqual(loaded[0].opening_balance.date, opening_date)
 
     def test_invalid_delivery_mode_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -219,6 +334,7 @@ class AccountConfigTests(unittest.TestCase):
                 account_id="123456789",
                 account_name="Everyday",
                 delivery_mode="sync",
+                opening_balance={"amount": "100.00", "date": "2026-01-01"},
             )
 
     def test_account_csv_import_filename_patterns_must_be_unique(self):
@@ -232,6 +348,7 @@ class AccountConfigTests(unittest.TestCase):
                     "template": "checking",
                     "filename_pattern": "checking-*.csv",
                 },
+                opening_balance={"amount": "100.00", "date": "2026-01-01"},
             ),
             Account(
                 sure_account_id="43",
@@ -242,6 +359,7 @@ class AccountConfigTests(unittest.TestCase):
                     "template": "savings",
                     "filename_pattern": "CHECKING-*.CSV",
                 },
+                opening_balance={"amount": "100.00", "date": "2026-01-01"},
             ),
         ]
 
@@ -258,6 +376,7 @@ class AccountConfigTests(unittest.TestCase):
                 "template": "checking",
                 "filename_pattern": None,
             },
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
 
         with self.assertRaisesRegex(ValueError, "requires a CSV filename pattern"):
@@ -334,6 +453,7 @@ class AccountConfigTests(unittest.TestCase):
             account_id="123456789",
             account_name="Everyday",
             bank_id=None,
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
         account_service.create_account(account)
 
@@ -350,6 +470,7 @@ class AccountConfigTests(unittest.TestCase):
             account_id="123456789",
             account_name="Everyday",
             bank_id=None,
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
 
         with patch.object(
@@ -369,6 +490,7 @@ class AccountConfigTests(unittest.TestCase):
             account_id="123456789",
             account_name="Everyday",
             bank_id=None,
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
 
         with patch.object(
@@ -387,6 +509,7 @@ class AccountConfigTests(unittest.TestCase):
             account_id="123456789",
             account_name="Everyday",
             bank_id=None,
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
 
         account_service.create_account(account)
@@ -408,6 +531,7 @@ class AccountConfigTests(unittest.TestCase):
             account_id="123456789",
             account_name="Everyday",
             bank_id=None,
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
         account_service.create_account(account)
 
@@ -423,17 +547,29 @@ class AccountConfigTests(unittest.TestCase):
             account_id="123456789",
             account_name="Everyday",
             bank_id=None,
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
 
-        created = asyncio.run(account_api.create_accounts(account))
+        created = asyncio.run(account_api.create_accounts(account.model_dump()))
         self.assertEqual(created["account"]["account_ref"], ":123456789")
 
-        loaded = asyncio.run(account_api.get_account(":123456789"))
+        with patch.object(
+            account_api,
+            "has_bank_reported_balance",
+            return_value=False,
+        ):
+            loaded = asyncio.run(account_api.get_account(":123456789"))
         self.assertEqual(loaded["sure_account_id"], "42")
+        self.assertFalse(loaded["has_bank_reported_balance"])
 
         updated = account.model_copy(update={"sure_account_id": "43"})
         self.assertTrue(
-            asyncio.run(account_api.edit_account(":123456789", updated))["success"]
+            asyncio.run(
+                account_api.edit_account(
+                    ":123456789",
+                    updated.model_dump(),
+                )
+            )["success"]
         )
 
         self.assertTrue(
@@ -442,6 +578,93 @@ class AccountConfigTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as error:
             asyncio.run(account_api.get_account(":123456789"))
         self.assertEqual(error.exception.status_code, 404)
+
+    def test_dashboard_account_save_requires_opening_balance_choice(self):
+        account = Account(
+            sure_account_id="42",
+            bank_name="Example Bank",
+            account_id="unselected-balance",
+            account_name="Everyday",
+        )
+        payload = account.model_dump()
+        payload.pop("opening_balance")
+
+        with self.assertRaises(HTTPException) as error:
+            asyncio.run(account_api.create_accounts(payload))
+
+        self.assertEqual(error.exception.status_code, 400)
+        self.assertEqual(
+            error.exception.detail,
+            "Enter a balance and date, or tick No opening balance",
+        )
+
+    def test_dashboard_account_save_rejects_today_and_future_balance_dates(self):
+        for opening_date in (date.today(), date.today() + timedelta(days=1)):
+            with self.subTest(opening_date=opening_date):
+                account = Account(
+                    sure_account_id="42",
+                    bank_name="Example Bank",
+                    account_id=f"non-past-{opening_date.isoformat()}",
+                    account_name="Everyday",
+                    opening_balance={
+                        "amount": "100.00",
+                        "date": opening_date,
+                    },
+                )
+                with self.assertRaises(HTTPException) as error:
+                    asyncio.run(
+                        account_api.create_accounts(account.model_dump())
+                    )
+
+                self.assertEqual(error.exception.status_code, 400)
+                self.assertIn("before today", error.exception.detail)
+
+    def test_switching_push_account_to_simplefin_reports_bank_balance_presence(self):
+        for index, has_bank_balance in enumerate((False, True), start=1):
+            account = Account(
+                sure_account_id="42",
+                bank_name="Example Bank",
+                account_id=f"source-{index}",
+                account_name="Checking",
+                opening_balance="none",
+            )
+            account_service.create_account(account)
+            simplefin_account = Account(
+                sure_account_id=None,
+                bank_name=account.bank_name,
+                account_id=account.account_id,
+                account_name=account.account_name,
+                delivery_mode="simplefin",
+                opening_balance="none",
+            )
+
+            self.assertTrue(
+                asyncio.run(
+                    account_api.edit_account(
+                        account.account_ref,
+                        {
+                            key: value
+                            for key, value in simplefin_account.model_dump().items()
+                            if key != "opening_balance"
+                        },
+                    )
+                )["success"]
+            )
+            with patch.object(
+                account_api,
+                "has_bank_reported_balance",
+                return_value=has_bank_balance,
+            ):
+                loaded = asyncio.run(
+                    account_api.get_account(account.account_ref)
+                )
+
+            self.assertEqual(loaded["delivery_mode"], "simplefin")
+            self.assertEqual(
+                loaded["has_bank_reported_balance"],
+                has_bank_balance,
+            )
+            self.assertEqual(loaded["opening_balance"], "none")
 
     def test_web_can_load_without_sure_api(self):
         from unittest.mock import Mock
@@ -471,6 +694,7 @@ class AccountConfigTests(unittest.TestCase):
                 account_id="simplefin-1234",
                 account_name="SimpleFIN Checking",
                 delivery_mode="simplefin",
+                opening_balance="none",
             )
         ])
         request = Request({
@@ -491,9 +715,9 @@ class AccountConfigTests(unittest.TestCase):
             patch(
                 "web.app.get_balance",
                 return_value=SimpleNamespace(
-                    amount=Decimal("25.00"),
-                    as_of=date(2026, 6, 30),
-                    source="estimated",
+                    amount=None,
+                    as_of=None,
+                    source="unknown",
                 ),
             ),
         ):
@@ -501,10 +725,68 @@ class AccountConfigTests(unittest.TestCase):
             settings = web_app.accounts(request)
 
         self.assertIn("Sure API is not configured", dashboard.body.decode())
-        self.assertIn("25.00 · 2026-06-30 · estimated", dashboard.body.decode())
+        self.assertIn(
+            "Not served: no balance",
+            dashboard.body.decode(),
+        )
         self.assertIn('name="sure_account_id"', settings.body.decode())
         self.assertIn('type="text"', settings.body.decode())
         self.assertIn('name="delivery_mode"', settings.body.decode())
+        settings_html = settings.body.decode()
+        self.assertIn('name="opening_balance_amount"', settings_html)
+        self.assertIn('name="opening_balance_date"', settings_html)
+        self.assertIn('name="opening_balance_none"', settings_html)
+        self.assertNotIn('name="opening_balance_none" checked', settings_html)
+        self.assertNotIn('placeholder="0.00"', settings_html)
+        self.assertIn(
+            "SimpleFIN needs a balance for this account.",
+            settings_html,
+        )
+        self.assertLess(
+            settings_html.index('name="opening_balance_amount"'),
+            settings_html.index('name="opening_balance_date"'),
+        )
+        self.assertIn(
+            'id="csv-opening-balance-none"',
+            dashboard.body.decode(),
+        )
+        self.assertNotIn(
+            'id="csv-opening-balance-none" checked',
+            dashboard.body.decode(),
+        )
+
+    def test_app_starts_with_existing_config_missing_opening_balance(self):
+        from web import app as web_app
+
+        with open(self.config_path, "w", encoding="utf-8") as config_file:
+            yaml.safe_dump(
+                {
+                    "accounts": [{
+                        "sure_account_id": "42",
+                        "bank_name": "Example Bank",
+                        "account_id": "123456789",
+                        "account_name": "Everyday",
+                    }]
+                },
+                config_file,
+            )
+
+        test_engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        self.addCleanup(test_engine.dispose)
+        with (
+            patch.object(db, "engine", test_engine),
+            patch.object(db, "DB_PATH", os.path.join(self.temp_dir.name, "test.db")),
+        ):
+            web_app.startup_event()
+
+        self.assertEqual(
+            account_config.load_accounts()[0].opening_balance,
+            "none",
+        )
 
     def test_dashboard_displays_sure_account_name(self):
         from unittest.mock import Mock
@@ -518,6 +800,7 @@ class AccountConfigTests(unittest.TestCase):
                 account_id="123456789",
                 account_name="Everyday",
                 bank_id=None,
+                opening_balance={"amount": "100.00", "date": "2026-01-01"},
             )
         ])
 
@@ -551,6 +834,18 @@ class AccountConfigTests(unittest.TestCase):
             self.assertNotIn("Sure account ID 42", body)
 
     def test_legacy_account_table_is_exported_and_removed(self):
+        account_config.save_accounts([
+            Account(
+                sure_account_id="42",
+                bank_name="Example Bank",
+                account_id="123456789",
+                account_name="Everyday",
+                opening_balance={
+                    "amount": "100.00",
+                    "date": "2026-01-01",
+                },
+            )
+        ])
         test_engine = self._create_legacy_engine(
             accounts=[self._legacy_account(7, "42")],
             syncs=[self._legacy_sync(1, 7)],
@@ -587,6 +882,18 @@ class AccountConfigTests(unittest.TestCase):
         self.assertEqual(account_config.load_accounts()[0].sure_account_id, "42")
 
     def test_existing_new_tables_merge_and_remove_legacy_tables(self):
+        account_config.save_accounts([
+            Account(
+                sure_account_id="42",
+                bank_name="Example Bank",
+                account_id="123456789",
+                account_name="Everyday",
+                opening_balance={
+                    "amount": "100.00",
+                    "date": "2026-01-01",
+                },
+            )
+        ])
         test_engine = self._create_legacy_engine(
             accounts=[self._legacy_account(7, "42")],
             syncs=[self._legacy_sync(1, 7)],
@@ -646,6 +953,18 @@ class AccountConfigTests(unittest.TestCase):
         self.assertTrue(str(last_synced_at).startswith("2024-01-03"))
 
     def test_orphaned_history_is_preserved_as_legacy_reference(self):
+        account_config.save_accounts([
+            Account(
+                sure_account_id="42",
+                bank_name="Example Bank",
+                account_id="123456789",
+                account_name="Everyday",
+                opening_balance={
+                    "amount": "100.00",
+                    "date": "2026-01-01",
+                },
+            )
+        ])
         test_engine = self._create_legacy_engine(
             accounts=[self._legacy_account(7, "42")],
             syncs=[self._legacy_sync(1, 8)],
@@ -664,6 +983,18 @@ class AccountConfigTests(unittest.TestCase):
         self.assertEqual(sync_ref, "legacy-account-id:8")
         self.assertEqual(transaction_ref, "legacy-account-id:9")
         self.assertNotIn("account", set(inspect(test_engine).get_table_names()))
+
+    def test_legacy_migration_defaults_missing_opening_balance_to_none(self):
+        test_engine = self._create_legacy_engine(
+            accounts=[self._legacy_account(7, "42")],
+        )
+
+        self._migrate(test_engine)
+
+        self.assertNotIn("account", set(inspect(test_engine).get_table_names()))
+        migrated_account = account_config.load_accounts()[0]
+        self.assertEqual(migrated_account.sure_account_id, "42")
+        self.assertEqual(migrated_account.opening_balance, "none")
 
     def test_conflicting_legacy_mappings_require_an_explicit_config_choice(self):
         test_engine = self._create_legacy_engine(
@@ -685,6 +1016,7 @@ class AccountConfigTests(unittest.TestCase):
             account_id="123456789",
             account_name="Everyday",
             bank_id=None,
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
         account_config.save_accounts([chosen_mapping])
         test_engine = self._create_legacy_engine(

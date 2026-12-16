@@ -33,6 +33,9 @@ class OpeningBalance(SQLModel):
         return format(value, "f")
 
 
+OpeningBalanceChoice = OpeningBalance | Literal["none"]
+
+
 class Account(SQLModel):
     sure_account_id: str | None = Field(default=None, min_length=1)
     bank_name: str
@@ -42,7 +45,7 @@ class Account(SQLModel):
     notes: str | None = None
     delivery_mode: Literal["push", "simplefin"] = "push"
     csv_import: CsvImport | None = None
-    opening_balance: OpeningBalance | None = None
+    opening_balance: OpeningBalanceChoice = "none"
 
     @model_validator(mode="after")
     def require_sure_account_for_push(self):

@@ -80,6 +80,7 @@ class SimpleFINServerTests(unittest.TestCase):
                 account_id=f"source-{index}",
                 account_name=name,
                 delivery_mode="simplefin",
+                opening_balance={"amount": "100.00", "date": "2026-01-01"},
             )
             for index, name in enumerate(
                 ("Checking", "Savings", "Travel"),
@@ -340,7 +341,10 @@ class SimpleFINServerTests(unittest.TestCase):
         )
 
     def test_accounts_omit_unknown_balances_and_report_errlist(self):
-        unknown_account = self.account_mappings[1]
+        unknown_account = self.account_mappings[1].model_copy(
+            update={"opening_balance": "none"}
+        )
+        self.account_mappings[1] = unknown_account
         self.balances[unknown_account.account_ref] = SimpleNamespace(
             amount=None,
             as_of=None,
@@ -368,7 +372,11 @@ class SimpleFINServerTests(unittest.TestCase):
         )
         self.assertEqual(
             account_set["errlist"],
-            ["Balance unavailable for account 'Savings'."],
+            [
+                "Account 'Savings' not served: no bank balance is available "
+                "and opening_balance is 'none'. Import a statement with a "
+                "balance or configure an opening balance."
+            ],
         )
 
     def test_accounts_filters_dates_and_accepts_balances_only_and_version(self):

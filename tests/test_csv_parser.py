@@ -43,6 +43,10 @@ class CsvParserTests(unittest.TestCase):
                             "account_id": "123456",
                             "account_name": "Checking",
                             "bank_id": "example-bank",
+                            "opening_balance": {
+                                "amount": "100.00",
+                                "date": "2026-01-01",
+                            },
                             "csv_import": (
                                 {
                                     "template": first_template,
@@ -58,6 +62,10 @@ class CsvParserTests(unittest.TestCase):
                             "account_id": "654321",
                             "account_name": "Savings",
                             "bank_id": "example-bank",
+                            "opening_balance": {
+                                "amount": "200.00",
+                                "date": "2026-01-01",
+                            },
                             "csv_import": None,
                         },
                     ],
@@ -603,6 +611,7 @@ class CsvParserTests(unittest.TestCase):
             account_id="123456",
             account_name="Checking",
             delivery_mode="simplefin",
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
 
         account_config.save_accounts([account])
@@ -617,6 +626,7 @@ class CsvParserTests(unittest.TestCase):
                 bank_name="Example Bank",
                 account_id="123456",
                 account_name="Checking",
+                opening_balance={"amount": "100.00", "date": "2026-01-01"},
             )
 
     def test_csv_parser_rejects_files_matching_multiple_templates(self):

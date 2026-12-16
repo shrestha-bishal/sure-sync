@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import date, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -111,7 +112,10 @@ class WebUploadTests(unittest.TestCase):
                 "date": "Date",
                 "description": "Description",
             },
-            "amount": {"column": "Amount"},
+            "amount": {
+                "column": "Amount",
+                "positive_is": "income",
+            },
         }
 
         with self.assertRaises(HTTPException) as error:
@@ -122,6 +126,85 @@ class WebUploadTests(unittest.TestCase):
 
         self.assertEqual(error.exception.status_code, 400)
         self.assertIn("requires a three-letter currency", error.exception.detail)
+
+    def test_saving_csv_template_requires_opening_balance_choice(self):
+        with tempfile.TemporaryDirectory() as root:
+            config_path = os.path.join(root, "config.yml")
+            account = Account(
+                sure_account_id="sure-123",
+                bank_name="Example Bank",
+                account_id="123456",
+                account_name="Checking",
+            )
+            template = {
+                "account": account.account_ref,
+                "filename_pattern": "checking-*.csv",
+                "currency": "AUD",
+                "columns": {
+                    "date": "Date",
+                    "description": "Description",
+                },
+                "amount": {
+                    "column": "Amount",
+                    "positive_is": "income",
+                },
+            }
+            with patch.object(account_config, "CONFIG_PATH", config_path):
+                account_config.save_accounts([account])
+                with self.assertRaises(HTTPException) as error:
+                    asyncio.run(web_api.save_csv_template({
+                        "name": "checking",
+                        "template": template,
+                    }))
+
+            self.assertEqual(error.exception.status_code, 400)
+            self.assertEqual(
+                error.exception.detail,
+                "Enter a balance and date, or tick No opening balance",
+            )
+
+    def test_csv_template_save_rejects_today_and_future_balance_dates(self):
+        for opening_date in (
+            date.today(),
+            date.today() + timedelta(days=1),
+        ):
+            with self.subTest(opening_date=opening_date):
+                with tempfile.TemporaryDirectory() as root:
+                    config_path = os.path.join(root, "config.yml")
+                    account = Account(
+                        sure_account_id="sure-123",
+                        bank_name="Example Bank",
+                        account_id="123456",
+                        account_name="Checking",
+                        opening_balance="none",
+                    )
+                    template = {
+                        "account": account.account_ref,
+                        "filename_pattern": "checking-*.csv",
+                        "currency": "AUD",
+                        "columns": {
+                            "date": "Date",
+                            "description": "Description",
+                        },
+                        "amount": {
+                            "column": "Amount",
+                            "positive_is": "income",
+                        },
+                    }
+                    with patch.object(account_config, "CONFIG_PATH", config_path):
+                        account_config.save_accounts([account])
+                        with self.assertRaises(HTTPException) as error:
+                            asyncio.run(web_api.save_csv_template({
+                                "name": "checking",
+                                "template": template,
+                                "opening_balance": {
+                                    "amount": "100.00",
+                                    "date": opening_date,
+                                },
+                            }))
+
+                self.assertEqual(error.exception.status_code, 400)
+                self.assertIn("before today", error.exception.detail)
 
     def test_csv_preview_and_upload_use_reusable_template_account_mapping(self):
         with tempfile.TemporaryDirectory() as root:
@@ -136,6 +219,7 @@ class WebUploadTests(unittest.TestCase):
                     "template": "example-bank",
                     "filename_pattern": "checking-*.csv",
                 },
+                opening_balance={"amount": "100.00", "date": "2026-01-01"},
             )
             template = {
                 "account": account.account_ref,
@@ -165,6 +249,10 @@ class WebUploadTests(unittest.TestCase):
                     web_api.save_csv_template({
                         "name": "example-bank",
                         "template": template,
+                        "opening_balance": {
+                            "amount": "100.00",
+                            "date": "2026-01-01",
+                        },
                     })
                 )
                 self.assertEqual(saved_template["name"], "example-bank")
@@ -213,6 +301,7 @@ class WebUploadTests(unittest.TestCase):
                 account_id="123456",
                 account_name="Checking",
                 bank_id="example-bank",
+                opening_balance={"amount": "100.00", "date": "2026-01-01"},
             )
             template = {
                 "filename_pattern": "checking-*.csv",
@@ -278,6 +367,7 @@ class WebUploadTests(unittest.TestCase):
                     "template": "checking",
                     "filename_pattern": "checking-*.csv",
                 },
+                opening_balance={"amount": "100.00", "date": "2026-01-01"},
             )
             selected_account = Account(
                 sure_account_id="sure-456",
@@ -285,6 +375,7 @@ class WebUploadTests(unittest.TestCase):
                 account_id="654321",
                 account_name="Savings",
                 bank_id="example-bank",
+                opening_balance={"amount": "100.00", "date": "2026-01-01"},
             )
             with patch.object(account_config, "CONFIG_PATH", config_path):
                 account_config.save_accounts([
@@ -317,6 +408,7 @@ class WebUploadTests(unittest.TestCase):
                 account_id="123456",
                 account_name="Checking",
                 bank_id="example-bank",
+                opening_balance={"amount": "100.00", "date": "2026-01-01"},
             )
             template = {
                 "account": "",
@@ -381,6 +473,7 @@ class WebUploadTests(unittest.TestCase):
                 account_id="123456",
                 account_name="Checking",
                 bank_id="example-bank",
+                opening_balance={"amount": "100.00", "date": "2026-01-01"},
             )
             template = {
                 "account": account.account_ref,
@@ -406,6 +499,7 @@ class WebUploadTests(unittest.TestCase):
                     web_api.save_csv_template({
                         "name": "checking",
                         "template": template,
+                        "opening_balance": "none",
                     })
                 )
 
@@ -418,6 +512,7 @@ class WebUploadTests(unittest.TestCase):
                 saved_account.csv_import.filename_pattern,
                 "checking-*.csv",
             )
+            self.assertEqual(saved_account.opening_balance, "none")
             self.assertEqual(saved_templates["checking"], result["template"])
             self.assertEqual(result["template"]["account"], account.account_ref)
             self.assertNotIn("filename_pattern", saved_templates["checking"])
@@ -431,6 +526,10 @@ class WebUploadTests(unittest.TestCase):
                 "account_id": "123456",
                 "account_name": "Checking",
                 "bank_id": "example-bank",
+                "opening_balance": {
+                    "amount": "100.00",
+                    "date": "2026-01-01",
+                },
                 "csv_import": {
                     "template": "checking",
                     "filename_pattern": "checking-*.csv",
@@ -494,6 +593,7 @@ class WebUploadTests(unittest.TestCase):
                     "template": "single-account",
                     "filename_pattern": "checking-*.csv",
                 },
+                opening_balance={"amount": "100.00", "date": "2026-01-01"},
             )
             template = {
                 "account": account.account_ref,
@@ -523,6 +623,7 @@ class WebUploadTests(unittest.TestCase):
                     web_api.save_csv_template({
                         "name": "single-account",
                         "template": template,
+                        "opening_balance": "none",
                     })
                 )
                 self.assertEqual(saved_template["name"], "single-account")

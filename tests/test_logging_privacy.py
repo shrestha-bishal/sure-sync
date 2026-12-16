@@ -187,6 +187,7 @@ class LoggingPrivacyTests(unittest.TestCase):
             account_id="source-987654",
             account_name="Everyday",
             bank_id="bank-123456",
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
         processor = OFXProcessor(
             parser=Mock(),
@@ -219,6 +220,7 @@ class LoggingPrivacyTests(unittest.TestCase):
             account_id="source-987654",
             account_name="Everyday",
             bank_id="bank-123456",
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
         parser = Mock()
         parser.parse.return_value = [
@@ -332,6 +334,7 @@ class LoggingPrivacyTests(unittest.TestCase):
             account_id="source-987654",
             account_name="Everyday",
             bank_id="bank-123456",
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
         parser = Mock()
         parser.parse.return_value = [
@@ -440,6 +443,7 @@ class LoggingPrivacyTests(unittest.TestCase):
             account_id="source-987654",
             account_name="Everyday",
             delivery_mode="simplefin",
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
         with tempfile.TemporaryDirectory() as temporary_directory:
             consume_directory = os.path.join(temporary_directory, "consume")

@@ -179,7 +179,7 @@ API keys are redacted automatically from worker, CLI, web, HTTP, and traceback-s
 
 > To generate an API key in ~~Maybe~~ Sure, navigate to **Accounts > Settings > API Key**, select **Create New Key**, choose **Read / Write** permissions, and save the generated API key and copy the API base URL up to `/api/v1/`.
 
-Edit `config.yml` to add account mappings before starting the worker. Get the Sure account ID from Sure's API (for example, with Postman) and set it as `sure_account_id`:
+Edit `config.yml` to add account mappings before starting the worker. Get the Sure account ID from Sure's API (for example, with Postman) and set it as `sure_account_id`. An opening balance is optional; omit `opening_balance` or set it to `none` if you do not have one:
 
 ```yaml
 accounts:
@@ -189,6 +189,7 @@ accounts:
     account_name: "Your account name"
     bank_id: null
     notes: null
+    opening_balance: "none"
 ```
 
 `bank_id` may be `null`; Sure Sync then identifies the source account as `:account_id`. Keep `config.yml` private and do not commit it. The web dashboard is optional and edits this same mounted file.
@@ -199,7 +200,7 @@ The web dashboard remains available when Sure is offline or not configured. In t
 
 Sure Sync stores bank balances locally in its database in both `push` and `simplefin` delivery modes; it never writes a changing balance back to `config.yml` or sends balances to Sure. OFX/QFX imports use the statement's ledger balance. CSV templates may optionally map a `columns.balance` column; when present, the balance associated with the newest transaction date is used, regardless of row order. Older statement balances do not replace newer saved balances.
 
-An account can also have an optional manually configured opening balance:
+An opening balance is optional for every account. Choose `none`, or omit the key, when no starting balance is available. To estimate balances from later transactions, provide the account's actual closing balance and its date:
 
 ```yaml
 accounts:
@@ -213,9 +214,9 @@ accounts:
       date: "2026-11-30" # Closing balance through the end of this date
 ```
 
-Sure Sync uses the saved bank balance when no later posted transactions exist. If there are later non-pending transactions, it adds them to the snapshot and labels the result `estimated` without changing the saved snapshot. If there is no bank snapshot, it can estimate from `opening_balance` and later non-pending transactions. Transactions dated on the opening-balance date are excluded because that amount is the closing balance for that day. Pending transactions are excluded. Without either a bank snapshot or opening balance, the balance is `unknown`.
+The opening-balance date represents a completed day's closing balance. Dashboard and CSV wizard saves require a date before today; config files with a today or future date still load, but `sure-sync config validate` warns about them. Sure Sync uses the saved bank balance when no later posted transactions exist. If there are later non-pending transactions, it adds them to the snapshot and labels the result `estimated` without changing the saved snapshot. If there is no bank snapshot, it estimates from an opening balance and later non-pending transactions, regardless of whether transactions were pushed or served through SimpleFIN. Transactions dated on the opening-balance date are excluded because that amount is the closing balance for that day. Pending transactions are excluded. Push-only accounts can use `none` without affecting imports. When switching an account to SimpleFIN, the dashboard prompts for an opening balance only if there is no bank-reported balance. A SimpleFIN account with `none` and no balance from imported files has an unknown balance, is not served, and is reported in `errlist`.
 
-The CLI account list and dashboard show the amount, date, and source (`bank`, `estimated`, or `unknown`). The SimpleFIN API returns known balances; accounts with unknown balances are omitted and reported in `errlist`.
+The CLI account list and dashboard show the amount, date, and source (`bank`, `estimated`, or `unknown`). The dashboard explains when a SimpleFIN account is not being served because no balance is available.
 
 ### SimpleFIN API (optional)
 
@@ -228,6 +229,9 @@ accounts:
     account_name: "Checking"
     bank_id: "your-bank-id"
     delivery_mode: simplefin
+    opening_balance:
+      amount: "1000.00"
+      date: "2026-11-30"
 ```
 
 Run the API with the same home/configuration and data directory used by the worker:
@@ -266,11 +270,15 @@ The `/simplefin/info` endpoint advertises version 2. The `/simplefin/accounts` e
 
 Version 4 changes the account-mapping storage format and the database schema. Before upgrading, stop the services and back up both `config.yml` and the entire `data/` directory.
 
-On startup, v4 migrates account mappings from the v3 SQLite `account` table into `config.yml`, then removes that table. It also migrates account-history references to the `bank_id:account_id` format; a null bank ID becomes `:account_id`. The web UI and worker then use the same YAML configuration.
+On startup, v4 migrates account mappings from the v3 SQLite `account` table into `config.yml`, then removes that table. Missing opening balances default to `none`; no config edits are needed for existing mappings. It also migrates account-history references to the `bank_id:account_id` format; a null bank ID becomes `:account_id`. The web UI and worker then use the same YAML configuration.
 
 If `config.yml` already contains a mapping for a source account, that entry takes precedence. If the old database contains conflicting mappings for the same source account and no explicit mapping exists in `config.yml`, startup stops before removing the old account table. Add the intended mapping to `config.yml` and restart. Missing legacy account records are retained in history as `legacy-account-id:<id>`.
 
 The v4 database schema is not compatible with v3. To roll back, stop the services and restore both backups before running v3.
+
+### Upgrading to v4.7.0-alpha.1
+
+Opening balances are optional. Missing, null, or empty `opening_balance` values are treated as undecided and produce a warning with `sure-sync config validate`; existing configs and v3 migrations continue without edits. Dashboard and CSV wizard saves require either a balance and date or the explicit “No opening balance” choice. The only blank exception is the prompt when switching Push to SimpleFIN without a bank-reported balance. Configs dated today or later still load, but `sure-sync config validate` warns; dashboard and wizard saves reject those dates. SimpleFIN accounts without a known balance are not served and are listed in `errlist`.
 
 - Start the service
 > Make sure the ~~Maybe~~ Sure is running before composing.

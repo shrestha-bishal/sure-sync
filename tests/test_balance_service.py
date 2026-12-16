@@ -95,6 +95,25 @@ class BalanceServiceTests(unittest.TestCase):
         self.assertEqual(balance.as_of, date(2026, 6, 4))
         self.assertEqual(balance.source, "bank")
 
+    def test_bank_reported_balance_presence(self):
+        self.assertFalse(
+            balance_service.has_bank_reported_balance(
+                self.account.account_ref
+            )
+        )
+
+        balance_service.save_bank_balance(
+            self.account.account_ref,
+            "100.00",
+            date(2026, 6, 2),
+        )
+
+        self.assertTrue(
+            balance_service.has_bank_reported_balance(
+                self.account.account_ref
+            )
+        )
+
     def test_old_bank_balance_rolls_forward_from_later_nonpending_transactions(self):
         balance_service.save_bank_balance(
             self.account.account_ref,
@@ -134,7 +153,7 @@ class BalanceServiceTests(unittest.TestCase):
         self.assertEqual(saved_snapshot.amount, "2000.00")
         self.assertEqual(saved_snapshot.as_of, date(2026, 3, 31))
 
-    def test_estimate_adds_post_opening_nonpending_rows_in_any_mode(self):
+    def test_estimate_combines_push_and_simplefin_transactions(self):
         opening_date = self._store_transaction(
             fingerprint="opening-date",
             amount="-40.00",
@@ -150,7 +169,7 @@ class BalanceServiceTests(unittest.TestCase):
             amount="-10.25",
             transaction_date="2026-06-02",
         )
-        self._store_transaction(
+        simplefin_row = self._store_transaction(
             fingerprint="simplefin-posted",
             amount="5.00",
             transaction_date="2026-06-03",
@@ -168,18 +187,19 @@ class BalanceServiceTests(unittest.TestCase):
 
         self.assertNotEqual(opening_date.id, push_row.id)
         self.assertEqual(push_row.id, repeated_push_row.id)
+        self.assertEqual(push_row.delivery_mode, "push")
+        self.assertEqual(simplefin_row.delivery_mode, "simplefin")
         self.assertEqual(balance.amount, Decimal("95.00"))
         self.assertEqual(balance.as_of, date(2026, 6, 3))
         self.assertEqual(balance.source, "estimated")
 
-    def test_without_bank_or_opening_balance_returns_unknown(self):
-        account = self.account.model_copy(update={"opening_balance": None})
+    def test_without_configured_account_returns_unknown(self):
         with patch.object(
             balance_service,
             "load_accounts",
-            return_value=[account],
+            return_value=[],
         ):
-            balance = balance_service.get_balance(account.account_ref)
+            balance = balance_service.get_balance(self.account.account_ref)
 
         self.assertIsNone(balance.amount)
         self.assertIsNone(balance.as_of)

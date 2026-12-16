@@ -2,7 +2,8 @@ const pollingInterval = 3000
 let editingAccountRef = null;
 let editingAccountCsvTemplate = null;
 let editingSureAccountId = null;
-let editingOpeningBalance = null;
+let editingAccountDeliveryMode = null;
+let editingHasBankReportedBalance = false;
 let csvTemplateBeingEdited = null;
 let csvTemplateSettingsLoad = Promise.resolve();
 let csvWizardFile = null;
@@ -204,10 +205,48 @@ async function loadTransactions(shouldAnimate) {
 
 async function saveAccount() {
     const form = document.getElementById('accountForm');
+    updateOpeningBalanceFields();
+    const openingBalanceAmount = String(
+        form.elements.opening_balance_amount.value || ''
+    ).trim();
+    const openingBalanceDate = String(
+        form.elements.opening_balance_date.value || ''
+    ).trim();
+    const formAccountRef = `${form.elements.bank_id.value || ''}:` +
+        form.elements.account_id.value;
+    const hasBankBalance = editingHasBankReportedBalance
+        && formAccountRef === editingAccountRef;
+    const mayLeaveOpeningBalanceBlank = editingAccountRef !== null
+        && editingAccountDeliveryMode === "push"
+        && form.elements.delivery_mode.value === "simplefin"
+        && !hasBankBalance;
+    if (
+        !form.elements.opening_balance_none.checked
+        && !openingBalanceAmount
+        && !openingBalanceDate
+        && !mayLeaveOpeningBalanceBlank
+    ) {
+        alert("Enter a balance and date, or tick No opening balance");
+        return;
+    }
+    if (!form.reportValidity()) return;
+
     const formData = new FormData(form);
 
     const data = Object.fromEntries(formData.entries());
-    data.opening_balance = editingOpeningBalance;
+    if (form.elements.opening_balance_none.checked) {
+        data.opening_balance = "none";
+    } else if (openingBalanceAmount || openingBalanceDate) {
+        data.opening_balance = {
+            amount: openingBalanceAmount,
+            date: openingBalanceDate
+        };
+    } else {
+        delete data.opening_balance;
+    }
+    delete data.opening_balance_none;
+    delete data.opening_balance_amount;
+    delete data.opening_balance_date;
     if (data.delivery_mode === "simplefin") {
         data.sure_account_id = null;
     }
@@ -585,6 +624,7 @@ function initializeCsvImportWizard() {
         event => {
             if (event.target.name === 'csv-template-account') {
                 csvWizardAccountRef = event.target.value;
+                populateCsvWizardOpeningBalanceFields();
                 csvWizardValidation = {error_count: 0, errors: []};
                 document.getElementById('csv-account-validation-summary')
                     .replaceChildren();
@@ -595,6 +635,23 @@ function initializeCsvImportWizard() {
             }
         }
     );
+    document.getElementById('csv-opening-balance-none').addEventListener(
+        'change',
+        updateCsvWizardOpeningBalanceFields
+    );
+    [
+        'csv-opening-balance-amount',
+        'csv-opening-balance-date'
+    ].forEach(id => {
+        document.getElementById(id).addEventListener(
+            'input',
+            updateCsvWizardNextButton
+        );
+        document.getElementById(id).addEventListener(
+            'change',
+            updateCsvWizardNextButton
+        );
+    });
     document.getElementById('csv-import-next').addEventListener(
         'click',
         advanceCsvWizard
@@ -628,6 +685,7 @@ function openCsvImportWizard(file) {
     document.getElementById('csv-import-filename').textContent = file.name;
     document.getElementById('csv-import-error').hidden = true;
     document.getElementById('csv-import-form').reset();
+    populateCsvWizardOpeningBalanceFields();
     document.getElementById('csv-template-existing').innerHTML =
         '<option value="">Create a new template</option>';
     document.getElementById('csv-template-account-options').replaceChildren();
@@ -681,9 +739,18 @@ function setCsvWizardStep(step) {
 function updateCsvWizardNextButton() {
     const nextButton = document.getElementById('csv-import-next');
     const validationRequired = csvWizardStep === 3 || csvWizardStep === 4;
-    nextButton.disabled = validationRequired && (
+    const validationBlocked = validationRequired && (
         !csvWizardValidation || csvWizardValidation.error_count > 0
     );
+    const amount = document.getElementById('csv-opening-balance-amount');
+    const date = document.getElementById('csv-opening-balance-date');
+    const balanceChoiceMissing = !document.getElementById(
+        'csv-opening-balance-none'
+    ).checked && !amount.value.trim() && !date.value;
+    const balanceChoiceBlocked = csvWizardStep === 4
+        && !balanceChoiceMissing
+        && !csvWizardOpeningBalanceIsValid();
+    nextButton.disabled = validationBlocked || balanceChoiceBlocked;
 }
 
 async function advanceCsvWizard() {
@@ -722,6 +789,7 @@ async function advanceCsvWizard() {
             }
         } else if (csvWizardStep === 4) {
             validateCsvAccountMapping();
+            validateCsvWizardOpeningBalance();
             await validateCsvWizardImport(
                 true,
                 'csv-account-validation-summary'
@@ -761,6 +829,74 @@ function validateCsvAccountMapping() {
     }
 }
 
+function populateCsvWizardOpeningBalanceFields() {
+    const account = csvWizardAccounts.find(
+        item => item.ref === csvWizardAccountRef
+    );
+    const openingBalance = account?.openingBalance;
+    document.getElementById('csv-opening-balance-none').checked = false;
+    document.getElementById('csv-opening-balance-amount').value =
+        openingBalance && openingBalance !== 'none'
+            ? openingBalance.amount
+            : '';
+    document.getElementById('csv-opening-balance-date').value =
+        openingBalance && openingBalance !== 'none'
+            ? openingBalance.date
+            : '';
+    updateCsvWizardOpeningBalanceFields();
+}
+
+function updateCsvWizardOpeningBalanceFields() {
+    const noOpeningBalance = document.getElementById(
+        'csv-opening-balance-none'
+    ).checked;
+    const amountInput = document.getElementById('csv-opening-balance-amount');
+    const dateInput = document.getElementById('csv-opening-balance-date');
+    if (noOpeningBalance) {
+        amountInput.value = '';
+        dateInput.value = '';
+    }
+    const hasAnyValue = Boolean(amountInput.value.trim() || dateInput.value);
+
+    setOpeningBalanceDateMax(dateInput);
+    amountInput.required = hasAnyValue && !noOpeningBalance;
+    dateInput.required = hasAnyValue && !noOpeningBalance;
+    amountInput.disabled = noOpeningBalance;
+    dateInput.disabled = noOpeningBalance;
+    updateCsvWizardNextButton();
+}
+
+function csvWizardOpeningBalanceIsValid() {
+    if (document.getElementById('csv-opening-balance-none').checked) return true;
+    const amount = document.getElementById('csv-opening-balance-amount');
+    const date = document.getElementById('csv-opening-balance-date');
+    if (amount.value.trim() === '' && date.value === '') return false;
+    return amount.value !== ''
+        && amount.checkValidity()
+        && date.value !== ''
+        && date.checkValidity();
+}
+
+function validateCsvWizardOpeningBalance() {
+    const noOpeningBalance = document.getElementById(
+        'csv-opening-balance-none'
+    ).checked;
+    const amount = document.getElementById('csv-opening-balance-amount').value;
+    const date = document.getElementById('csv-opening-balance-date').value;
+    if (noOpeningBalance) return 'none';
+    if (!amount.trim() && !date) {
+        throw new Error("Enter a balance and date, or tick No opening balance");
+    }
+    if (!csvWizardOpeningBalanceIsValid()) {
+        throw new Error('Enter a valid opening balance amount and date.');
+    }
+
+    return {
+        amount,
+        date
+    };
+}
+
 function renderCsvImportSummary() {
     const summary = document.getElementById('csv-import-summary');
     summary.replaceChildren();
@@ -790,6 +926,13 @@ function renderCsvImportSummary() {
         accountColumn
             ? `${accountRoute} (verified against ${accountColumn})`
             : accountRoute
+    );
+    const openingBalance = validateCsvWizardOpeningBalance();
+    addRow(
+        'Opening balance',
+        openingBalance === 'none'
+            ? 'None'
+            : `${openingBalance.amount} through ${openingBalance.date}`
     );
 }
 
@@ -844,7 +987,8 @@ async function loadCsvWizardOptions() {
             ref: account.account_ref,
             label,
             accountId: String(account.account_id),
-            currency: sureAccount?.currency || ''
+            currency: sureAccount?.currency || '',
+            openingBalance: account.opening_balance
         });
     });
     csvWizardAccounts = Array.from(sureAccountsById.values());
@@ -1265,6 +1409,7 @@ async function loadCsvTemplate(name) {
         document.getElementById('csv-template-name').value =
             csvWizardFile.name.replace(/\.csv$/i, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
         csvWizardAccountRef = '';
+        populateCsvWizardOpeningBalanceFields();
         document.getElementById('csv-filename-pattern').value = '';
         populateCsvCurrencySelect('csv-currency');
         document.getElementById('csv-delimiter').value = '';
@@ -1305,6 +1450,7 @@ async function loadCsvTemplate(name) {
     document.getElementById('csv-positive-is').value =
         amount.positive_is || 'income';
     csvWizardAccountRef = template.account || '';
+    populateCsvWizardOpeningBalanceFields();
     renderCsvTemplateAccount();
     if (!await refreshCsvPreview()) return;
     populateCsvColumnSelects({
@@ -1359,6 +1505,7 @@ async function submitCsvImport(event) {
     try {
         validateCsvColumnMapping();
         validateCsvAccountMapping();
+        const openingBalance = validateCsvWizardOpeningBalance();
         if (!csvWizardValidation || csvWizardValidation.error_count > 0) {
             throw new Error('Validate the CSV and fix all errors before uploading.');
         }
@@ -1406,7 +1553,7 @@ async function submitCsvImport(event) {
         const saveResponse = await fetch('/api/csv-templates', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({name, template})
+            body: JSON.stringify({name, template, opening_balance: openingBalance})
         });
         if (!saveResponse.ok) {
             throw new Error(await responseErrorMessage(
@@ -1445,12 +1592,14 @@ function openModal() {
     editingAccountRef = null;
     editingAccountCsvTemplate = null;
     editingSureAccountId = null;
-    editingOpeningBalance = null;
+    editingAccountDeliveryMode = null;
+    editingHasBankReportedBalance = false;
     document.getElementById("modal").style.display = "flex";
     document.getElementById("account-modal-title").innerText = "Add Account";
     document.getElementById("accountForm").reset();
     populateSureAccounts();
     updateDeliveryModeFields();
+    updateOpeningBalanceFields();
     updateCsvAccountFields();
 }
 
@@ -1462,6 +1611,58 @@ function updateDeliveryModeFields() {
 
     sureAccountField.hidden = isSimplefin;
     sureAccountControl.required = !isSimplefin;
+    updateSimplefinBalancePrompt();
+}
+
+function updateOpeningBalanceFields() {
+    const form = document.getElementById("accountForm");
+    const amountInput = form.elements.opening_balance_amount;
+    const dateInput = form.elements.opening_balance_date;
+    const noOpeningBalance = form.elements.opening_balance_none.checked;
+    if (noOpeningBalance) {
+        amountInput.value = '';
+        dateInput.value = '';
+    }
+    const hasAnyValue = Boolean(
+        amountInput.value.trim() || dateInput.value
+    );
+
+    setOpeningBalanceDateMax(dateInput);
+    amountInput.required = hasAnyValue && !noOpeningBalance;
+    dateInput.required = hasAnyValue && !noOpeningBalance;
+    amountInput.disabled = noOpeningBalance;
+    dateInput.disabled = noOpeningBalance;
+    updateSimplefinBalancePrompt();
+}
+
+function setOpeningBalanceDateMax(input) {
+    const latestClosedDate = new Date();
+    latestClosedDate.setDate(latestClosedDate.getDate() - 1);
+    const year = latestClosedDate.getFullYear();
+    const month = String(latestClosedDate.getMonth() + 1).padStart(2, '0');
+    const day = String(latestClosedDate.getDate()).padStart(2, '0');
+    input.max = `${year}-${month}-${day}`;
+}
+
+function updateSimplefinBalancePrompt() {
+    const form = document.getElementById("accountForm");
+    const prompt = document.getElementById("simplefin-balance-prompt");
+    if (!form || !prompt) return;
+
+    const formAccountRef = `${form.elements.bank_id.value || ''}:` +
+        form.elements.account_id.value;
+    const hasBankBalance = editingHasBankReportedBalance
+        && formAccountRef === editingAccountRef;
+    const amountInput = form.elements.opening_balance_amount;
+    const dateInput = form.elements.opening_balance_date;
+    const hasValidOpeningBalance = !form.elements.opening_balance_none.checked
+        && amountInput.value.trim() !== ''
+        && dateInput.value !== ''
+        && amountInput.checkValidity()
+        && dateInput.checkValidity();
+    prompt.hidden = form.elements.delivery_mode.value !== "simplefin"
+        || hasBankBalance
+        || hasValidOpeningBalance;
 }
 
 function closeModal() {
@@ -1631,7 +1832,7 @@ async function editAccount(id) {
     editingAccountRef = id;
     editingSureAccountId = account.sure_account_id;
     editingAccountCsvTemplate = account.csv_import?.template || null;
-    editingOpeningBalance = account.opening_balance || null;
+    editingAccountDeliveryMode = account.delivery_mode || "push";
 
     const form = document.getElementById("accountForm");
     populateSureAccounts(account.sure_account_id);
@@ -1640,6 +1841,19 @@ async function editAccount(id) {
     form.account_name.value = account.account_name || "";
     form.account_id.value = account.account_id || "";
     form.delivery_mode.value = account.delivery_mode || "push";
+    editingHasBankReportedBalance = Boolean(
+        account.has_bank_reported_balance
+    );
+    if (account.opening_balance === "none") {
+        form.opening_balance_amount.value = "";
+        form.opening_balance_date.value = "";
+        form.elements.opening_balance_none.checked = false;
+    } else {
+        form.opening_balance_amount.value = account.opening_balance.amount;
+        form.opening_balance_date.value = account.opening_balance.date;
+        form.elements.opening_balance_none.checked = false;
+    }
+    updateOpeningBalanceFields();
     form.notes.value = account.notes || "";
     form.csv_import_template.value = account.csv_import?.template || "";
     form.csv_import_filename_pattern.value =

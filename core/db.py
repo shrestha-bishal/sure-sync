@@ -50,10 +50,20 @@ def _migrate_legacy_account_table():
             else []
         )
 
+    if legacy_accounts:
+        config_initialized = config_is_initialized()
+        configured_accounts = load_accounts() if config_initialized else []
+        configured_refs = {
+            account_ref(account.bank_id, account.account_id)
+            for account in configured_accounts
+        }
+
     legacy_by_id = {}
     legacy_by_ref = {}
     conflicting_refs = set()
     for row in legacy_accounts:
+        ref = account_ref(row["bank_id"], row["account_id"])
+        legacy_by_id[row["id"]] = ref
         account = Account(
             sure_account_id=row["sure_account_id"],
             bank_name=row["bank_name"],
@@ -62,21 +72,13 @@ def _migrate_legacy_account_table():
             bank_id=row["bank_id"],
             notes=row["notes"],
         )
-        ref = account_ref(account.bank_id, account.account_id)
-        legacy_by_id[row["id"]] = ref
         existing = legacy_by_ref.get(ref)
-        if existing and existing != account:
+        if existing is not None and existing != account:
             conflicting_refs.add(ref)
         else:
             legacy_by_ref[ref] = account
 
     if legacy_accounts:
-        config_initialized = config_is_initialized()
-        configured_accounts = load_accounts() if config_initialized else []
-        configured_refs = {
-            account_ref(account.bank_id, account.account_id)
-            for account in configured_accounts
-        }
         unresolved_conflicts = conflicting_refs - configured_refs
         if unresolved_conflicts:
             refs = ", ".join(sorted(unresolved_conflicts))

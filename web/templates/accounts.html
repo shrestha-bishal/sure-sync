@@ -96,7 +96,12 @@
                         </label>
                         <label>
                             Bank ID
-                            <input type="text" name="bank_id" placeholder="Bank ID">
+                            <input
+                                type="text"
+                                name="bank_id"
+                                placeholder="Bank ID"
+                                oninput="updateSimplefinBalancePrompt()"
+                            >
                         </label>
                         <label>
                             Account name
@@ -104,8 +109,50 @@
                         </label>
                         <label>
                             Account ID
-                            <input type="text" name="account_id" placeholder="Account ID" required>
+                            <input
+                                type="text"
+                                name="account_id"
+                                placeholder="Account ID"
+                                required
+                                oninput="updateSimplefinBalancePrompt()"
+                            >
                         </label>
+                        <label>
+                            Opening balance amount
+                            <input
+                                type="number"
+                                name="opening_balance_amount"
+                                step="any"
+                                oninput="updateOpeningBalanceFields()"
+                            >
+                        </label>
+                        <label>
+                            Balance date
+                            <input
+                                type="date"
+                                name="opening_balance_date"
+                                onchange="updateOpeningBalanceFields()"
+                            >
+                        </label>
+                        <label class="account-details-full-row csv-import-opt-in">
+                            <input
+                                type="checkbox"
+                                name="opening_balance_none"
+                                value="none"
+                                onchange="updateOpeningBalanceFields()"
+                            >
+                            <span>No opening balance</span>
+                        </label>
+                        <div
+                            id="simplefin-balance-prompt"
+                            class="api-warning account-details-full-row"
+                            role="status"
+                            hidden
+                        >
+                            SimpleFIN needs a balance for this account. Enter the closing
+                            balance and its date, or leave it blank and the account won't
+                            be served until a file with a balance is imported.
+                        </div>
                         <label class="account-details-full-row">
                             Delivery mode
                             <select

@@ -123,6 +123,8 @@
                                                 {% set balance = account_balances.get(account.account_ref, {}) %}
                                                 {% if balance.get("amount") is not none %}
                                                     {{ balance.get("amount") }} · {{ balance.get("as_of") }} · {{ balance.get("source") }}
+                                                {% elif account.delivery_mode == "simplefin" %}
+                                                    Not served: no balance
                                                 {% else %}
                                                     Unknown
                                                 {% endif %}
@@ -400,6 +402,34 @@
                         <div id="csv-template-account-mapping">
                             <h3>Sure Account</h3>
                             <div id="csv-template-account-options" class="csv-template-account-options"></div>
+                            <div class="csv-template-grid">
+                                <label>
+                                    Opening balance amount
+                                    <input
+                                        id="csv-opening-balance-amount"
+                                        type="number"
+                                        step="any"
+                                        oninput="updateCsvWizardOpeningBalanceFields()"
+                                    >
+                                </label>
+                                <label>
+                                    Balance date
+                                    <input
+                                        id="csv-opening-balance-date"
+                                        type="date"
+                                        onchange="updateCsvWizardOpeningBalanceFields()"
+                                    >
+                                </label>
+                                <label class="csv-import-opt-in">
+                                    <input
+                                        id="csv-opening-balance-none"
+                                        type="checkbox"
+                                        value="none"
+                                        onchange="updateCsvWizardOpeningBalanceFields()"
+                                    >
+                                    <span>No opening balance</span>
+                                </label>
+                            </div>
                             <div id="csv-account-validation-summary" class="csv-validation-summary" role="status"></div>
                         </div>
                     </section>

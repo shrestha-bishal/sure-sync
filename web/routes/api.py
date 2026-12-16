@@ -16,6 +16,7 @@ from core.account_config import (
     load_csv_templates,
     save_account_with_csv_template,
     save_csv_template_for_account,
+    validate_dashboard_opening_balance_date,
 )
 from core.services.account_service import (
     DuplicateAccountMapping,
@@ -26,6 +27,7 @@ from core.services.account_service import (
     get_account_sync as get_all_account_sync,
     update_account,
 )
+from core.services.balance_service import has_bank_reported_balance
 from core.services.transaction_service import (
     get_all_transactions,
     get_transactions_updated_since,
@@ -39,6 +41,38 @@ logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_SIZE = 25 * 1024 * 1024
 SUPPORTED_UPLOAD_EXTENSIONS = (".ofx", ".qfx", ".csv")
+OPENING_BALANCE_CHOICE_ERROR = (
+    "Enter a balance and date, or tick No opening balance"
+)
+
+
+def _dashboard_account_from_payload(
+    payload: dict,
+    previous_account_ref: str | None = None,
+) -> Account:
+    account_data = dict(payload)
+    opening_balance = account_data.get("opening_balance")
+    if opening_balance is None or opening_balance == "":
+        previous_account = (
+            get_account_by_ref(previous_account_ref)
+            if previous_account_ref
+            else None
+        )
+        account_data["opening_balance"] = "none"
+        account = Account.model_validate(account_data)
+        is_simplefin_switch = (
+            previous_account is not None
+            and previous_account.delivery_mode == "push"
+            and account.delivery_mode == "simplefin"
+            and not has_bank_reported_balance(account.account_ref)
+        )
+        if not is_simplefin_switch:
+            raise ValueError(OPENING_BALANCE_CHOICE_ERROR)
+    else:
+        account = Account.model_validate(account_data)
+
+    validate_dashboard_opening_balance_date(account.opening_balance)
+    return account
 
 
 def _account_response(account: Account) -> dict:
@@ -332,10 +366,14 @@ async def save_csv_template(payload: dict):
         selected_account_ref = template.get("account")
         if not isinstance(selected_account_ref, str) or not selected_account_ref:
             raise ValueError(f"CSV template '{name}' requires a Sure account")
+        opening_balance = payload.get("opening_balance")
+        if opening_balance is None or opening_balance == "":
+            raise ValueError(OPENING_BALANCE_CHOICE_ERROR)
         saved_template = save_csv_template_for_account(
             name,
             template,
             selected_account_ref,
+            opening_balance,
         )
     except (AttributeError, TypeError, ValueError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
@@ -372,7 +410,10 @@ async def save_account_with_csv_import(payload: dict):
         raise HTTPException(status_code=400, detail="Invalid previous account reference")
 
     try:
-        account = Account.model_validate(account_data)
+        account = _dashboard_account_from_payload(
+            account_data,
+            previous_account_ref,
+        )
         if account.csv_import is None:
             raise ValueError("CSV imports must be enabled for this account")
         name = account.csv_import.template
@@ -527,8 +568,9 @@ async def stats():
     return AppStats.load(DATA_PATH + "/stats.json")
 
 @router.post("/accounts")
-async def create_accounts(account: Account):
+async def create_accounts(payload: dict):
     try:
+        account = _dashboard_account_from_payload(payload)
         create_account(account)
     except DuplicateAccountMapping as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
@@ -545,11 +587,17 @@ async def get_account(account_ref: str):
     account = get_account_by_ref(account_ref)
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
-    return _account_response(account)
+    return {
+        **_account_response(account),
+        "has_bank_reported_balance": has_bank_reported_balance(
+            account.account_ref
+        ),
+    }
 
 @router.put("/accounts/{account_ref}")
-async def edit_account(account_ref: str, account: Account):
+async def edit_account(account_ref: str, payload: dict):
     try:
+        account = _dashboard_account_from_payload(payload, account_ref)
         success = update_account(account_ref, account)
     except DuplicateAccountMapping as error:
         raise HTTPException(status_code=409, detail=str(error)) from error

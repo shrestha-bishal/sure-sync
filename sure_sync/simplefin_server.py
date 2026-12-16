@@ -210,9 +210,17 @@ def _simplefin_account_set(
             )
             continue
         if balance.source == "unknown" or balance.amount is None:
-            errors.append(
-                f"Balance unavailable for account '{account.account_name}'."
-            )
+            if account.opening_balance == "none":
+                errors.append(
+                    f"Account '{account.account_name}' not served: no bank "
+                    "balance is available and opening_balance is 'none'. "
+                    "Import a statement with a balance or configure an "
+                    "opening balance."
+                )
+            else:
+                errors.append(
+                    f"Balance unavailable for account '{account.account_name}'."
+                )
             continue
 
         account_hash = hashlib.sha256(

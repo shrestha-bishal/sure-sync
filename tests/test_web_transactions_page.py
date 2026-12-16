@@ -48,6 +48,7 @@ class TransactionsPageTests(unittest.TestCase):
             account_id="account-123",
             account_name="Everyday",
             bank_id="test-bank",
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
         older = _transaction(
             1,
@@ -122,6 +123,7 @@ class TransactionsPageTests(unittest.TestCase):
             account_id="account-123",
             account_name="Everyday",
             bank_id="test-bank",
+            opening_balance={"amount": "100.00", "date": "2026-01-01"},
         )
         transaction = _transaction(
             26,
