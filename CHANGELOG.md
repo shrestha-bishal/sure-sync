@@ -23,6 +23,8 @@
 
 Set the account's `delivery_mode` to `simplefin`. Run the SimpleFIN server and generate a one-time token using the URL that Sure can reach. Choose the example for your setup:
 
+The commands below use `suresync`. Use `sure-sync` instead if that is the command name provided by your installation; standalone release archives include both executable names.
+
 **Sure running locally on the same machine:**
 
 ```bash
