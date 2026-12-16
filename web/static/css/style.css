@@ -167,8 +167,7 @@ body.accounts-page {
     align-items: flex-start;
     justify-content: space-between;
     gap: 20px;
-    padding: 2px 0 18px;
-    border-bottom: 1px solid #e8edf2;
+    padding: 2px 0 24px;
 }
 
 .transactions-page-header h1 {
@@ -205,12 +204,16 @@ body.accounts-page {
     flex: 1;
     min-height: 0;
     overflow: auto;
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius);
+    background: var(--app-surface);
 }
 
 .transactions-table {
     width: 100%;
     min-width: 1040px;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
     text-align: left;
 }
 
@@ -228,6 +231,14 @@ body.accounts-page {
     white-space: nowrap;
 }
 
+.transactions-table th:first-child {
+    border-top-left-radius: var(--app-radius);
+}
+
+.transactions-table th:last-child {
+    border-top-right-radius: var(--app-radius);
+}
+
 .transactions-table td {
     padding: 16px 14px;
     border-bottom: 1px solid var(--app-border);
@@ -242,6 +253,10 @@ body.accounts-page {
 
 .transactions-table tbody tr:not(#transactions-empty-state) {
     transition: background-color 0.16s ease;
+}
+
+.transactions-table tbody tr:last-child td {
+    border-bottom: 0;
 }
 
 .transactions-table td small {
