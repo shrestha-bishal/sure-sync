@@ -6,7 +6,8 @@ import hashlib
 import time
 from urllib.parse import parse_qs
 from pathlib import Path
-from core.helpers.logger import redact_secrets
+from decimal import Decimal
+from core.helpers.logger import mask_account_ref, redact_secrets
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -348,13 +349,26 @@ def transactions_page(request: Request):
         account.account_ref: account.account_name
         for account in accounts
     }
+    account_ref_masks = {
+        account.account_ref: mask_account_ref(
+            account.bank_id,
+            account.account_id,
+        )
+        for account in accounts
+    }
     transactions = list(reversed(get_all_transactions()))
+    formatted_amounts = [
+        format(Decimal(transaction.amount), ",.2f")
+        for transaction in transactions
+    ]
     return templates.TemplateResponse(
         request=request,
         name="transactions.html",
         context={
             "transactions": transactions,
+            "formatted_amounts": formatted_amounts,
             "account_names": account_names,
+            "account_ref_masks": account_ref_masks,
             "auth_enabled": bool(WEB_USERNAME and WEB_PASSWORD),
         },
     )

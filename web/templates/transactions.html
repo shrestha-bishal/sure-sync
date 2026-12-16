@@ -7,7 +7,7 @@
         <header class="transactions-page-header">
             <div>
                 <h1 id="transactions-title">Transactions</h1>
-                <p>Imported transaction activity across your accounts.</p>
+                <p>Review imported transactions across your accounts. Select a transaction to view its details.</p>
             </div>
             <div class="transactions-record-count">
                 <span>{{ transactions | length }}</span>
@@ -23,43 +23,47 @@
                         <th scope="col">Description</th>
                         <th scope="col">Account</th>
                         <th scope="col">Amount</th>
-                        <th scope="col">Source</th>
-                        <th scope="col">Delivery</th>
                         <th scope="col">Status</th>
-                        <th scope="col">Last attempt</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for transaction in transactions %}
                         {% set status = transaction.delivery_status or ('available' if transaction.delivery_mode == 'simplefin' else 'unknown') %}
-                        <tr>
+                        {% set formatted_amount = formatted_amounts[loop.index0] %}
+                        <tr
+                            data-transaction-row
+                            tabindex="0"
+                            aria-label="Open transaction details for {{ transaction.description }}"
+                            aria-haspopup="dialog"
+                            data-date="{{ transaction.date }}"
+                            data-created-at="{{ transaction.created_at.strftime('%d %b %Y, %H:%M') }}"
+                            data-description="{{ transaction.description }}"
+                            data-payee="{{ transaction.payee or '' }}"
+                            data-account="{{ account_names.get(transaction.account_ref, 'Unknown account') }}"
+                            data-amount="{{ transaction.amount }}"
+                            data-formatted-amount="{{ formatted_amount }}"
+                            data-currency="{{ transaction.currency }}"
+                            data-source="{{ transaction.source_format }}"
+                            data-source-transaction-id="{{ transaction.source_transaction_id or '' }}"
+                            data-external-id="{{ transaction.external_id or '' }}"
+                            data-delivery-mode="{{ transaction.delivery_mode }}"
+                            data-status="{{ status }}"
+                            data-message="{{ transaction.message or '' }}"
+                            data-last-attempt="{{ transaction.last_attempt_at.strftime('%d %b %Y, %H:%M') if transaction.last_attempt_at else '' }}"
+                            data-pending="{{ 'Yes' if transaction.is_pending else 'No' }}"
+                            data-record-id="{{ transaction.id or '' }}"
+                            data-detail-account-ref="{{ account_ref_masks.get(transaction.account_ref, 'xxx') }}"
+                            data-fingerprint="{{ transaction.fingerprint }}"
+                        >
                             <td>
                                 <time datetime="{{ transaction.date }}">{{ transaction.date }}</time>
-                                <small>Added {{ transaction.created_at.strftime('%d %b %Y, %H:%M') }}</small>
                             </td>
                             <td>
                                 <span class="transaction-description">{{ transaction.description }}</span>
-                                {% if transaction.payee and transaction.payee != transaction.description %}
-                                    <small>{{ transaction.payee }}</small>
-                                {% endif %}
-                                {% if transaction.is_pending %}
-                                    <small class="transaction-pending">Pending transaction</small>
-                                {% endif %}
-                                {% if transaction.source_transaction_id %}
-                                    <small>Source ID {{ transaction.source_transaction_id }}</small>
-                                {% endif %}
                             </td>
                             <td>{{ account_names.get(transaction.account_ref, 'Unknown account') }}</td>
                             <td>
-                                <span class="transaction-amount">{{ transaction.amount }}</span>
-                                <small>{{ transaction.currency }}</small>
-                            </td>
-                            <td>{{ transaction.source_format }}</td>
-                            <td>
-                                {{ "Push to Sure" if transaction.delivery_mode == "push" else "SimpleFIN" }}
-                                {% if transaction.external_id %}
-                                    <small>External ID {{ transaction.external_id }}</small>
-                                {% endif %}
+                                <span class="transaction-amount">{{ formatted_amount }}</span>
                             </td>
                             <td>
                                 <span class="transaction-status status-{{ status }}">
@@ -70,27 +74,85 @@
                                     {% elif status == "available" %}Available
                                     {% else %}Not recorded{% endif %}
                                 </span>
-                                {% if transaction.message %}
-                                    <small>{{ transaction.message }}</small>
-                                {% endif %}
-                            </td>
-                            <td>
-                                {% if transaction.last_attempt_at %}
-                                    <time datetime="{{ transaction.last_attempt_at.isoformat() }}">
-                                        {{ transaction.last_attempt_at.strftime('%d %b %Y, %H:%M') }}
-                                    </time>
-                                {% else %}
-                                    <span class="transaction-no-value">—</span>
-                                {% endif %}
                             </td>
                         </tr>
                     {% else %}
                         <tr id="transactions-empty-state">
-                            <td colspan="8">No transactions have been imported yet.</td>
+                            <td colspan="5">No transactions have been imported yet.</td>
                         </tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
+
+        <div
+            class="transaction-details-backdrop"
+            id="transaction-details-backdrop"
+            aria-hidden="true"
+        ></div>
+        <aside
+            class="transaction-details-panel"
+            id="transaction-details-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="transaction-details-title"
+            aria-hidden="true"
+            inert
+        >
+            <header class="transaction-details-header">
+                <h2 id="transaction-details-title">Transaction details</h2>
+                <button
+                    class="transaction-details-close"
+                    id="transaction-details-close"
+                    type="button"
+                    aria-label="Close transaction details"
+                >
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
+            </header>
+            <div class="transaction-details-content">
+                <section class="transaction-details-summary" aria-label="Transaction summary">
+                    <h3 data-detail-field="description">Transaction</h3>
+                    <p data-detail-field="payee" hidden></p>
+                    <div class="transaction-details-summary-meta">
+                        <div class="transaction-details-value">
+                            <span data-detail-field="amount">-</span>
+                            <span data-detail-field="currency">-</span>
+                        </div>
+                        <span class="transaction-status" data-detail-status>Not recorded</span>
+                    </div>
+                </section>
+                <section class="transaction-details-section" aria-labelledby="transaction-details-overview-title">
+                    <h3 id="transaction-details-overview-title">Overview</h3>
+                    <dl class="transaction-details-list">
+                        <div><dt>Type</dt><dd data-detail-field="type">-</dd></div>
+                        <div><dt>Date</dt><dd data-detail-field="date">-</dd></div>
+                        <div><dt>Account</dt><dd data-detail-field="account">-</dd></div>
+                        <div><dt>Pending</dt><dd data-detail-field="pending">-</dd></div>
+                        <div><dt>Source</dt><dd data-detail-field="source">-</dd></div>
+                        <div><dt>Imported</dt><dd data-detail-field="createdAt">-</dd></div>
+                    </dl>
+                </section>
+                <section class="transaction-details-section" aria-labelledby="transaction-details-delivery-title">
+                    <h3 id="transaction-details-delivery-title">Delivery</h3>
+                    <dl class="transaction-details-list">
+                        <div><dt>Method</dt><dd data-detail-field="deliveryMode">-</dd></div>
+                        <div><dt>External ID</dt><dd data-detail-field="externalId">-</dd></div>
+                        <div><dt>Last attempt</dt><dd data-detail-field="lastAttempt">-</dd></div>
+                        <div class="transaction-details-message"><dt>Message</dt><dd data-detail-field="message">-</dd></div>
+                    </dl>
+                </section>
+                <section class="transaction-details-section" aria-labelledby="transaction-details-identifiers-title">
+                    <h3 id="transaction-details-identifiers-title">Identifiers</h3>
+                    <dl class="transaction-details-list">
+                        <div><dt>Record ID</dt><dd data-detail-field="recordId">-</dd></div>
+                        <div><dt>Account reference</dt><dd data-detail-field="accountRef">-</dd></div>
+                        <div><dt>Source transaction ID</dt><dd data-detail-field="sourceTransactionId">-</dd></div>
+                        <div><dt>Fingerprint</dt><dd data-detail-field="fingerprint">-</dd></div>
+                    </dl>
+                </section>
+            </div>
+        </aside>
     </section>
+    <script src="/static/js/transactions.js" defer></script>
 {% endblock %}

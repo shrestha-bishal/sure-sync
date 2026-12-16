@@ -59,6 +59,7 @@ class TransactionsPageTests(unittest.TestCase):
             "Latest transaction",
             datetime(2026, 12, 15, tzinfo=timezone.utc),
         )
+        latest.amount = "2500"
 
         with (
             patch("web.app.get_accounts", return_value=[account]),
@@ -68,9 +69,35 @@ class TransactionsPageTests(unittest.TestCase):
 
         html = response.body.decode("utf-8")
         self.assertIn("Latest transaction", html)
+        self.assertIn('data-formatted-amount="2,500.00"', html)
+        self.assertIn(
+            '<span class="transaction-amount">2,500.00</span>',
+            html,
+        )
+        self.assertNotIn("<small>AUD</small>", html)
+        self.assertIn("<dt>Type</dt>", html)
+        self.assertIn(
+            "Select a transaction to view its details.",
+            html,
+        )
         self.assertIn("Everyday", html)
         self.assertIn("AUD", html)
         self.assertIn("Sent", html)
+        self.assertIn('data-delivery-mode="push"', html)
+        self.assertIn('role="dialog"', html)
+        self.assertIn(">Overview<", html)
+        self.assertIn(">Delivery<", html)
+        self.assertIn(">Identifiers<", html)
+        self.assertIn('data-source="ofx"', html)
+        self.assertIn('data-detail-account-ref="xxxbank:xxx-123"', html)
+        self.assertNotIn("test-bank:account-123", html)
+        self.assertNotIn('data-account-ref="test-bank:account-123"', html)
+        self.assertEqual(html.count('scope="col"'), 5)
+        self.assertIn(
+            'aria-label="Open transaction details for Latest transaction"',
+            html,
+        )
+        self.assertNotIn("transaction-view-button", html)
         self.assertIn('href="/transactions"', html)
         self.assertIn('aria-current="page"', html)
         self.assertNotIn("transactions-search", html)
