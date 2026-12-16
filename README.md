@@ -2,7 +2,7 @@
 <img width="700" height="200" alt="icon-white-wide" src="https://github.com/user-attachments/assets/297a4cfa-4d42-4d5b-a9c3-1c58d70bce7c" />
 </p>
 
-**Privacy-first, self-hosted transaction ingestion for importing OFX, QFX, and CSV statements into Sure Finance, with Docker and native CLI support.**
+**Privacy-first, self-hosted transaction ingestion pipeline for [Sure Finance](https://sure.am), supporting OFX, QFX, and CSV imports, SimpleFIN-compatible Bank Sync, and Docker or native CLI support.**
 
 `Sure Sync` is a local automation service that simplifies importing bank transactions into the `Sure` finance platform. It is ideal for users whose banks do not provide public APIs, **offering a secure, file-driven workflow for financial data while keeping all sensitive credentials, configuration, and data local**.
 
