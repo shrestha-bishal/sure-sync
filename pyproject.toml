@@ -4,11 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sure-sync"
-version = "4.7.0a1"
 description = "Import OFX, QFX, and CSV transactions into Sure Finance"
 readme = "README.md"
 requires-python = ">=3.10"
-dynamic = ["dependencies"]
+dynamic = ["dependencies", "version"]
 
 [project.scripts]
 sure-sync = "sure_sync.cli:main"
@@ -16,6 +15,7 @@ suresync = "sure_sync.cli:main"
 
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements.txt"] }
+version = { attr = "sure_sync.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["core*", "sure_sync*", "web*", "worker*"]

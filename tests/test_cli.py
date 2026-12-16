@@ -16,6 +16,22 @@ from sure_sync import cli
 
 
 class CliTests(unittest.TestCase):
+    def test_version_options_print_the_package_version(self):
+        for option in ("-v", "--version"):
+            output = io.StringIO()
+            with self.subTest(option=option):
+                with (
+                    contextlib.redirect_stdout(output),
+                    self.assertRaises(SystemExit) as raised,
+                ):
+                    cli.main([option])
+
+                self.assertEqual(raised.exception.code, 0)
+                self.assertEqual(
+                    output.getvalue(),
+                    f"sure-sync {cli.__version__}\n",
+                )
+
     def test_worker_commands_accept_transaction_table_option(self):
         process_args = cli.build_parser().parse_args(
             ["worker", "process", "--transactions"]

@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from core.helpers.logger import redact_secrets
+from sure_sync import __version__
 
 from dotenv import load_dotenv, set_key
 from platformdirs import user_config_path, user_data_path, user_downloads_path
@@ -26,6 +27,12 @@ def build_parser():
             "Import OFX, QFX, and CSV transactions into Sure, "
             "or run the SimpleFIN API server."
         ),
+    )
+    parser.add_argument(
+        "-v",
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
     )
     parser.add_argument(
         "--home",

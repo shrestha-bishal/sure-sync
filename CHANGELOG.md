@@ -8,6 +8,7 @@
 - Added bank balance tracking from statements, optional opening balances, and estimated balance roll-forward from later transactions.
 - Added persisted transaction and sync history for both Push and SimpleFIN delivery modes.
 - Added a dedicated dashboard transactions page with paginated transaction results.
+- Added `-v` and `--version` options to display the installed CLI version.
 
 ### Changed
 
