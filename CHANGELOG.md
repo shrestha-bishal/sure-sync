@@ -19,6 +19,22 @@
 - Hardened transaction duplicate handling with transaction id and fingerprints and refreshed transaction statuses in the dashboard.
 - Fetch all pages when retrieving Sure accounts and transactions so records beyond the first page are included.
 
+### SimpleFIN setup
+
+For Sure running in Docker on the same host, start the SimpleFIN server:
+
+```bash
+python -m sure_sync.cli simplefin serve --host 0.0.0.0 --port 9001 --public-base-url http://host.docker.internal:9001
+```
+
+In another terminal, generate a one-time token:
+
+```bash
+python -m sure_sync.cli simplefin token --public-base-url http://host.docker.internal:9001
+```
+
+Enter the token in Sure under **Bank Sync → SimpleFIN**. Run `python -m sure_sync.cli worker watch` separately if you also need to import statement files. For remote deployments, use a publicly reachable HTTPS URL behind a TLS-enabled reverse proxy.
+
 ## 4.6.0 - 2026-12-11
 
 ### Added
