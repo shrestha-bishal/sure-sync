@@ -21,19 +21,30 @@
 
 ### SimpleFIN setup
 
-For Sure running in Docker on the same host, start the SimpleFIN server:
+Set the account's `delivery_mode` to `simplefin`. Run the SimpleFIN server and generate a one-time token using the URL that Sure can reach. Choose the example for your setup:
+
+**Sure running locally on the same machine:**
 
 ```bash
-python -m sure_sync.cli simplefin serve --host 0.0.0.0 --port 9001 --public-base-url http://host.docker.internal:9001
+suresync simplefin serve --public-base-url http://127.0.0.1:9001
+suresync simplefin token --public-base-url http://127.0.0.1:9001
 ```
 
-In another terminal, generate a one-time token:
+**Sure running in Docker on the same host:**
 
 ```bash
-python -m sure_sync.cli simplefin token --public-base-url http://host.docker.internal:9001
+suresync simplefin serve --host 0.0.0.0 --port 9001 --public-base-url http://host.docker.internal:9001
+suresync simplefin token --public-base-url http://host.docker.internal:9001
 ```
 
-Enter the token in Sure under **Bank Sync → SimpleFIN**. Run `python -m sure_sync.cli worker watch` separately if you also need to import statement files. For remote deployments, use a publicly reachable HTTPS URL behind a TLS-enabled reverse proxy.
+**Sure running remotely:**
+
+```bash
+suresync simplefin serve --public-base-url https://finance.example.com
+suresync simplefin token --public-base-url https://finance.example.com
+```
+
+The `serve` command stays running; run `token` once and enter its output in Sure under **Bank Sync → SimpleFIN**. Run `suresync worker watch` separately if you also need to import statement files. For remote deployments, route `/simplefin` through a TLS-enabled reverse proxy. The Docker example binds to all interfaces, so restrict access with your firewall.
 
 ## 4.6.0 - 2026-12-11
 
