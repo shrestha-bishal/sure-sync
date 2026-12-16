@@ -11,7 +11,7 @@ class ApiClient(BaseClient):
         self.transaction_client = TransactionsClient(self)
 
     def get_accounts(self, params=None):
-        return self.accounts_client.list()
+        return self.accounts_client.list(params=params)
     
     def get_transactions(self, params=None):
         return self.transaction_client.list(params=params)

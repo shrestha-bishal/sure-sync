@@ -5,7 +5,24 @@ class AccountsClient:
         self.base = base_client
 
     def list(self, params=None):
-        url = f"{self.base.base_url}/accounts" #TODO: support pagination retrieval
-        log(f"Sending GET request to {url}")
-        response = self.base.get("/accounts", params=params)
-        return response.get("accounts", [])
+        url = f"{self.base.base_url}/accounts"
+        request_params = dict(params or {})
+        page = 1
+        accounts = []
+
+        while True:
+            log(f"Sending GET request to {url} (page {page})")
+            response = self.base.get(
+                "/accounts",
+                params={**request_params, "page": page},
+            )
+            accounts.extend(response.get("accounts", []))
+
+            pagination = response.get("pagination", {})
+            total_pages = pagination.get("total_pages")
+            if not isinstance(total_pages, int) or page >= total_pages:
+                break
+
+            page += 1
+
+        return accounts
