@@ -6,7 +6,7 @@
 
 `Sure Sync` is a local automation service that simplifies importing bank transactions into the `Sure` finance platform. It is ideal for users whose banks do not provide public APIs, **offering a secure, file-driven workflow for financial data while keeping all sensitive credentials, configuration, and data local**.
 
-The current release includes a web dashboard for live status, processing statistics, and account mapping management.
+The current release includes a web dashboard for live status, processing statistics, account mapping management, and searchable, paginated transaction history with delivery statuses and transaction details.
 
 <img width="800" height="449" alt="Recording2026-05-28152242-ezgif com-video-to-gif-converter" src="https://github.com/user-attachments/assets/57073eec-2250-4389-b0a3-c9840887f596" />
 
@@ -25,7 +25,7 @@ The current release includes a web dashboard for live status, processing statist
 - Account mappings stored in a local `config.yml`, editable manually or through the optional dashboard
 - Account balances from bank statements, with estimated balances from an opening balance and later transactions
 - Optional SimpleFIN-compatible API for accounts configured with `delivery_mode: simplefin`
-- Web dashboard for monitoring stats and managing account mappings
+- Web dashboard with live status, account mapping management, and searchable, paginated transaction history with delivery statuses and transaction details
 - Persistent state storage in a host-mounted data directory
 - Secure local credentials via `.env`
 
@@ -54,15 +54,15 @@ The installed `suresync` command is an alias for `sure-sync`. Versioned releases
 The macOS executable is not signed or notarised, so Gatekeeper may block its first launch. Only proceed if you downloaded it from the official releases and verified its SHA-256 checksum. After trying to run it, use **System Settings → Privacy & Security → Open Anyway** to allow it, then run it again in Terminal. For example:
 
 ```bash
-shasum -a 256 -c sure-sync-v4.6.0-macos-arm64.tar.gz.sha256
-mkdir sure-sync-v4.6.0-macos-arm64
-tar -xzf sure-sync-v4.6.0-macos-arm64.tar.gz -C sure-sync-v4.6.0-macos-arm64
-cd sure-sync-v4.6.0-macos-arm64
+shasum -a 256 -c sure-sync-v4.7.0-alpha.1-macos-arm64.tar.gz.sha256
+mkdir sure-sync-v4.7.0-alpha.1-macos-arm64
+tar -xzf sure-sync-v4.7.0-alpha.1-macos-arm64.tar.gz -C sure-sync-v4.7.0-alpha.1-macos-arm64
+cd sure-sync-v4.7.0-alpha.1-macos-arm64
 ./sure-sync --help
 ./sure-sync config init
 ```
 
-Replace `macos-arm64` with `macos-x86_64` if that matches your Mac, and replace `v4.6.0` with the release tag. Download the archive and its `.sha256` file into the same folder before verifying.
+Replace `macos-arm64` with `macos-x86_64` if that matches your Mac, and replace `v4.7.0-alpha.1` with the release tag. Download the archive and its `.sha256` file into the same folder before verifying.
 
 `sure-sync config init` creates a shared configuration, environment, data, and OFX watch location. It shows the paths and asks for confirmation before creating missing files and folders; existing `config.yml` and `.env` files at those paths are preserved. The CLI, worker, and web dashboard use those same files. The native CLI defaults to `http://localhost:3000/api/v1/` when Sure is running on the same machine; change it during setup if your Sure API uses HTTPS or is hosted elsewhere. The Docker `.env` example uses `host.docker.internal` for container-to-host access.
 On POSIX systems, `config init` restricts `.env`, `config.yml`, and an existing `sure-sync.db` to mode `0600`; database initialization applies that mode to newly created databases too. The Docker entrypoint applies it to mounted `.env`, `config.yml`, and `sure-sync.db`. Windows access is controlled by ACLs; POSIX mode bits alone do not provide equivalent protection.
@@ -94,7 +94,7 @@ sure-sync --config /path/to/config.yml --env /path/to/.env --data /path/to/data 
 Use `sure-sync --help` or `<command> --help` for command options. Shell environment variables override matching `.env` values. API keys should be supplied through `.env` or the setup prompt, not command-line arguments.
 
 Version-tagged releases publish native executables for supported platforms alongside the Docker images.
-Tags containing `-alpha`, `-beta`, or `-rc` are published as GitHub prereleases. For example, push `v4.6.0-alpha.1` to publish an alpha build for testing; use a new suffix such as `v4.6.0-alpha.2` for a subsequent candidate.
+Tags containing `-alpha`, `-beta`, or `-rc` are published as GitHub prereleases. For example, push `v4.7.0-alpha.1` to publish the first alpha build for testing; use `v4.7.0-alpha.2` for the next candidate.
 
 ### **Standalone Mode (worker)**: 
 Runs only the ingestion worker without the UI.
@@ -238,13 +238,15 @@ sure-sync simplefin serve --public-base-url https://finance.example.com
 
 The server binds to `127.0.0.1:9001` by default. For a remote SimpleFIN client, put it behind a TLS-enabled reverse proxy and route `/simplefin` to the server. Set `--public-base-url` to the externally reachable HTTPS origin (without a path). `SIMPLEFIN_BIND_ADDRESS`, `SIMPLEFIN_PORT`, and `SIMPLEFIN_PUBLIC_BASE_URL` can be used instead of the corresponding serve options.
 
-Create a one-time setup token using that same public origin, then enter the printed token into your SimpleFIN client:
+Create a one-time setup token using that same public origin:
 
 ```bash
 sure-sync simplefin token --public-base-url https://finance.example.com
 ```
 
-Treat the token as a secret and claim it only once. The API supports SimpleFIN versions 1 and 2, and only serves accounts configured with `delivery_mode: simplefin`. Accounts without a known balance are omitted from the response and included in `errlist`. The API currently reports account currency as `AUD`; make sure that matches your account before connecting a client. Automated endpoint tests pass, but verify connectivity with your chosen SimpleFIN client and reverse-proxy setup before relying on live sync.
+Until Sure Sync is approved as a native provider in Sure, connect through Sure's built-in SimpleFIN provider: open **Bank Sync**, search for **SimpleFIN**, choose **Connect**, and enter the setup token printed by the command above. Treat the token as a secret and claim it only once.
+
+The `/simplefin/info` endpoint advertises version 2. The `/simplefin/accounts` endpoint accepts `version=1` or `version=2`; both currently return the same account-set format. It only serves accounts configured with `delivery_mode: simplefin`. Accounts without a known balance are omitted from the response and included in `errlist`. The API currently reports account currency as `AUD`; make sure that matches your account before connecting. Automated endpoint tests pass, but verify connectivity with Sure and your reverse-proxy setup before relying on live sync.
 
 ### Upgrading from v3 to v4
 

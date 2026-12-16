@@ -1,5 +1,24 @@
 # Changelog
 
+## 4.7.0-alpha.1 - 2026-12-16
+
+### Added
+
+- Added an optional SimpleFIN-compatible API and one-time setup-token flow. Until Sure Sync is approved as a native Sure provider, connect it through Sure's built-in **Bank Sync → SimpleFIN** provider. Per-account `delivery_mode` selects served accounts; the info endpoint advertises v2 and the accounts endpoint accepts v1 and v2 requests.
+- Added bank balance tracking from statements, optional opening balances, and estimated balance roll-forward from later transactions.
+- Added persisted transaction and sync history for both Push and SimpleFIN delivery modes.
+- Added a dedicated dashboard transactions page with paginated transaction results.
+
+### Changed
+
+- Redesigned dashboard navigation and account, transaction, and login layouts.
+- Updated database migrations and transaction processing to support delivery modes, balances, and persisted sync history.
+
+### Fixed
+
+- Hardened transaction duplicate handling with transaction id and fingerprints and refreshed transaction statuses in the dashboard.
+- Fetch all pages when retrieving Sure accounts and transactions so records beyond the first page are included.
+
 ## 4.6.0 - 2026-12-11
 
 ### Added
