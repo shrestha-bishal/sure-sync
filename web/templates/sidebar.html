@@ -25,10 +25,15 @@
             <img src="/static/icons/lucide-wallet-cards.svg" alt="" aria-hidden="true">
             <span>Accounts</span>
         </a>
-        <button class="dashboard-nav-item" type="button" aria-label="Transactions" disabled>
+        <a
+            class="dashboard-nav-item{% if request.url.path == '/transactions' %} is-active{% endif %}"
+            href="/transactions"
+            aria-label="Transactions"
+            {% if request.url.path == '/transactions' %}aria-current="page"{% endif %}
+        >
             <img src="/static/icons/lucide-arrow-left-right.svg" alt="" aria-hidden="true">
             <span>Transactions</span>
-        </button>
+        </a>
     </nav>
     {% if auth_enabled %}
         <form class="dashboard-logout-form" method="post" action="/logout">

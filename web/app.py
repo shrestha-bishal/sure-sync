@@ -27,6 +27,7 @@ from web.routes.api import (
 )
 from core.services.account_service import get_accounts
 from core.services.balance_service import get_balance
+from core.services.transaction_service import get_all_transactions
 from core.db import init_db
 from datetime import datetime
 from requests.exceptions import RequestException
@@ -339,6 +340,24 @@ def home(request: Request):
 @app.get("/settings", response_class=HTMLResponse)
 def settings(request: Request):
     return RedirectResponse(url="/settings/accounts")
+
+@app.get("/transactions", response_class=HTMLResponse)
+def transactions_page(request: Request):
+    accounts = get_accounts()
+    account_names = {
+        account.account_ref: account.account_name
+        for account in accounts
+    }
+    transactions = list(reversed(get_all_transactions()))
+    return templates.TemplateResponse(
+        request=request,
+        name="transactions.html",
+        context={
+            "transactions": transactions,
+            "account_names": account_names,
+            "auth_enabled": bool(WEB_USERNAME and WEB_PASSWORD),
+        },
+    )
 
 @app.get("/settings/accounts", response_class=HTMLResponse)
 def accounts(request: Request):

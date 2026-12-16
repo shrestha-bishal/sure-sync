@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+
+{% block title %}Transactions - Sure Sync{% endblock %}
+
+{% block content %}
+    <section class="transactions-page" aria-labelledby="transactions-title">
+        <header class="transactions-page-header">
+            <div>
+                <h1 id="transactions-title">Transactions</h1>
+                <p>Imported transaction activity across your accounts.</p>
+            </div>
+            <div class="transactions-record-count" aria-live="polite">
+                <span id="transactions-visible-count">{{ transactions | length }}</span>
+                <span>transactions</span>
+            </div>
+        </header>
+
+        <div class="transactions-toolbar">
+            <label class="transactions-search">
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                <span class="visually-hidden">Search transactions</span>
+                <input
+                    id="transactions-search"
+                    type="search"
+                    placeholder="Search transactions"
+                    autocomplete="off"
+                >
+            </label>
+
+            <label class="transactions-filter">
+                <span>Status</span>
+                <select id="transactions-status-filter">
+                    <option value="all">All statuses</option>
+                    <option value="sent">Sent</option>
+                    <option value="failed">Failed</option>
+                    <option value="duplicate">Duplicate</option>
+                    <option value="pending">Pending</option>
+                    <option value="available">SimpleFIN</option>
+                    <option value="unknown">Not recorded</option>
+                </select>
+            </label>
+
+            <label class="transactions-filter">
+                <span>Delivery</span>
+                <select id="transactions-mode-filter">
+                    <option value="all">All methods</option>
+                    <option value="push">Push to Sure</option>
+                    <option value="simplefin">SimpleFIN</option>
+                </select>
+            </label>
+        </div>
+
+        <div class="transactions-table-wrapper">
+            <table class="transactions-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Date</th>
+                        <th scope="col">Description</th>
+                        <th scope="col">Account</th>
+                        <th scope="col">Amount</th>
+                        <th scope="col">Source</th>
+                        <th scope="col">Delivery</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Last attempt</th>
+                    </tr>
+                </thead>
+                <tbody id="transactions-tbody">
+                    {% for transaction in transactions %}
+                        {% set status = transaction.delivery_status or ('available' if transaction.delivery_mode == 'simplefin' else 'unknown') %}
+                        <tr
+                            data-transaction-row
+                            data-status="{{ status }}"
+                            data-mode="{{ transaction.delivery_mode }}"
+                        >
+                            <td>
+                                <time datetime="{{ transaction.date }}">{{ transaction.date }}</time>
+                                <small>Added {{ transaction.created_at.strftime('%d %b %Y, %H:%M') }}</small>
+                            </td>
+                            <td>
+                                <span class="transaction-description">{{ transaction.description }}</span>
+                                {% if transaction.payee and transaction.payee != transaction.description %}
+                                    <small>{{ transaction.payee }}</small>
+                                {% endif %}
+                                {% if transaction.is_pending %}
+                                    <small class="transaction-pending">Pending transaction</small>
+                                {% endif %}
+                                {% if transaction.source_transaction_id %}
+                                    <small>Source ID {{ transaction.source_transaction_id }}</small>
+                                {% endif %}
+                            </td>
+                            <td>{{ account_names.get(transaction.account_ref, 'Unknown account') }}</td>
+                            <td>
+                                <span class="transaction-amount">{{ transaction.amount }}</span>
+                                <small>{{ transaction.currency }}</small>
+                            </td>
+                            <td>{{ transaction.source_format }}</td>
+                            <td>
+                                {{ "Push to Sure" if transaction.delivery_mode == "push" else "SimpleFIN" }}
+                                {% if transaction.external_id %}
+                                    <small>External ID {{ transaction.external_id }}</small>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <span class="transaction-status status-{{ status }}">
+                                    {% if status == "sent" %}Sent
+                                    {% elif status == "failed" %}Failed
+                                    {% elif status == "duplicate" %}Duplicate
+                                    {% elif status == "pending" %}Pending
+                                    {% elif status == "available" %}Available
+                                    {% else %}Not recorded{% endif %}
+                                </span>
+                                {% if transaction.message %}
+                                    <small>{{ transaction.message }}</small>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if transaction.last_attempt_at %}
+                                    <time datetime="{{ transaction.last_attempt_at.isoformat() }}">
+                                        {{ transaction.last_attempt_at.strftime('%d %b %Y, %H:%M') }}
+                                    </time>
+                                {% else %}
+                                    <span class="transaction-no-value">—</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr id="transactions-empty-state">
+                            <td colspan="8">No transactions have been imported yet.</td>
+                        </tr>
+                    {% endfor %}
+                    {% if transactions %}
+                        <tr id="transactions-empty-state" hidden>
+                            <td colspan="8">No transactions match these filters.</td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    <script src="/static/js/transactions.js" defer></script>
+{% endblock %}
