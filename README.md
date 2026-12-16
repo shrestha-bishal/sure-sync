@@ -244,6 +244,20 @@ Create a one-time setup token using that same public origin:
 sure-sync simplefin token --public-base-url https://finance.example.com
 ```
 
+For a Sure instance running in Docker on the same host, use the host's Docker-reachable address. Start the server and leave it running:
+
+```bash
+python -m sure_sync.cli simplefin serve --host 0.0.0.0 --port 9001 --public-base-url http://host.docker.internal:9001
+```
+
+In a separate terminal, generate the one-time token:
+
+```bash
+python -m sure_sync.cli simplefin token --public-base-url http://host.docker.internal:9001
+```
+
+Enter that token in Sure under **Bank Sync → SimpleFIN**. The server and token commands are separate; run `python -m sure_sync.cli worker watch` as well if Sure Sync needs to import statement files. Binding to `0.0.0.0` listens on all interfaces, so restrict access with your firewall. For access outside a trusted local Docker setup, use a TLS-enabled reverse proxy and a publicly reachable HTTPS `--public-base-url`.
+
 Until Sure Sync is approved as a native provider in Sure, connect through Sure's built-in SimpleFIN provider: open **Bank Sync**, search for **SimpleFIN**, choose **Connect**, and enter the setup token printed by the command above. Treat the token as a secret and claim it only once.
 
 The `/simplefin/info` endpoint advertises version 2. The `/simplefin/accounts` endpoint accepts `version=1` or `version=2`; both currently return the same account-set format. It only serves accounts configured with `delivery_mode: simplefin`. Accounts without a known balance are omitted from the response and included in `errlist`. The API currently reports account currency as `AUD`; make sure that matches your account before connecting. Automated endpoint tests pass, but verify connectivity with Sure and your reverse-proxy setup before relying on live sync.
