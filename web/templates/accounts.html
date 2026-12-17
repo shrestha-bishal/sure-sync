@@ -8,7 +8,7 @@
     {% endif %}
 
     <div class="settings-layout">
-        <div class="panel">
+        <div class="panel app-card">
 
             <div class="panel-header">
                 <div class="panel-title">Accounts</div>
@@ -21,7 +21,7 @@
             <!-- LIST -->
             <div id="accountList">
                 {% for account in accounts %}
-                    <div class="account-row">
+                    <div class="account-row app-card">
                         <div class="account-info">
                             <div class="account-main">
                                 {{ account.account_name }}

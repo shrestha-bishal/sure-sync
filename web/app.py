@@ -26,6 +26,7 @@ from web.routes.api import (
     SUPPORTED_UPLOAD_EXTENSIONS,
     router as api_router,
 )
+from core.account_config import load_csv_templates
 from core.services.account_service import get_accounts
 from core.services.balance_service import get_balance
 from core.services.transaction_service import get_transactions_page
@@ -462,6 +463,60 @@ def transactions_page(request: Request):
                 if current_page < total_pages
                 else None
             ),
+            "auth_enabled": bool(WEB_USERNAME and WEB_PASSWORD),
+        },
+    )
+
+@app.get("/formats", response_class=HTMLResponse)
+def formats_page(request: Request):
+    accounts_by_ref = {
+        account.account_ref: account.account_name
+        for account in get_accounts()
+    }
+    templates_by_name = load_csv_templates()
+    csv_templates = []
+    for name, template in templates_by_name.items():
+        if not isinstance(template, dict):
+            csv_templates.append({
+                "name": name,
+                "account_name": "Invalid template configuration",
+                "currency": None,
+                "filename_pattern": None,
+            })
+            continue
+        csv_templates.append({
+            "name": name,
+            "account_name": accounts_by_ref.get(
+                template.get("account"),
+                "Account not configured",
+            ),
+            "currency": template.get("currency"),
+            "filename_pattern": template.get("filename_pattern"),
+        })
+
+    return templates.TemplateResponse(
+        request=request,
+        name="formats.html",
+        context={
+            "built_in_formats": [
+                {
+                    "name": "OFX",
+                    "extension": ".ofx",
+                    "description": (
+                        "Bank statements in .ofx format. Detected "
+                        "automatically, nothing to set up."
+                    ),
+                },
+                {
+                    "name": "QFX",
+                    "extension": ".qfx",
+                    "description": (
+                        "Bank statements in .qfx format (Quicken). Detected "
+                        "automatically, nothing to set up."
+                    ),
+                },
+            ],
+            "csv_templates": csv_templates,
             "auth_enabled": bool(WEB_USERNAME and WEB_PASSWORD),
         },
     )

@@ -71,6 +71,10 @@ class TransactionsPageTests(unittest.TestCase):
             response = transactions_page(_request("/transactions"))
 
         html = response.body.decode("utf-8")
+        self.assertIn('class="app-page transactions-page"', html)
+        self.assertIn('class="app-page-header"', html)
+        self.assertIn('class="app-card transactions-table-wrapper"', html)
+        self.assertIn('class="app-badge transaction-status status-sent"', html)
         self.assertIn("Latest transaction", html)
         self.assertIn('data-formatted-amount="2,500.00"', html)
         self.assertIn('value=""', html)

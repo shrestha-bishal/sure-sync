@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}Formats - Sure Sync{% endblock %}
+
+{% block content %}
+    <section class="app-page formats-page" aria-labelledby="formats-title">
+        <header class="app-page-header">
+            <div>
+                <h1 class="app-page-title" id="formats-title">Formats</h1>
+                <p class="app-page-description">Supported statement formats</p>
+            </div>
+        </header>
+
+        <section class="formats-section" aria-label="Supported formats and CSV templates">
+            <div class="formats-grid">
+                {% for format in built_in_formats %}
+                    <article class="app-card format-card">
+                        <header class="app-card-header">
+                            <div class="format-card-heading">
+                                <h3 class="app-card-title">{{ format.name }}</h3>
+                                <span class="format-card-extension">Extension: {{ format.extension }}</span>
+                            </div>
+                            <span class="app-badge app-badge-pill app-badge-neutral">Automatic</span>
+                        </header>
+                        <p class="app-card-copy format-card-copy">{{ format.description }}</p>
+                        <p class="app-card-copy format-card-copy format-card-note">
+                            Duplicates are skipped if they're already in Sure.
+                        </p>
+                    </article>
+                {% endfor %}
+                <article class="app-card format-card csv-template-card">
+                    <header class="app-card-header">
+                        <div class="format-card-heading">
+                            <h3 class="app-card-title">CSV</h3>
+                            <span class="format-card-extension">Extension: .csv</span>
+                        </div>
+                        <span class="app-badge app-badge-pill app-badge-neutral">Templates</span>
+                    </header>
+                    <p class="app-card-copy format-card-copy">
+                        Spreadsheet exports from your bank. Each bank lays them out differently, so you set up a template for each.
+                    </p>
+                    <p class="app-card-copy format-card-copy">
+                        Each template is matched by filename and imports to one account.
+                    </p>
+                </article>
+            </div>
+        </section>
+    </section>
+{% endblock %}

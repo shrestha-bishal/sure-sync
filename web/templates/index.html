@@ -76,7 +76,7 @@
 
                         <div class="dashboard-accounts-list">
                             {% for account in filtered_accounts %}
-                                <div class="dashboard-account-row">
+                                <div class="dashboard-account-row app-card">
                                     <div class="dashboard-account-info">
                                         <div class="account-main">
                                             {{ account.account_name }}
@@ -275,7 +275,7 @@
                     <li data-csv-step="1"><span>2</span>Configure</li>
                     <li data-csv-step="2"><span>3</span>Map</li>
                     <li data-csv-step="3"><span>4</span>Clean</li>
-                    <li data-csv-step="4"><span>5</span>Sure Account</li>
+                    <li data-csv-step="4"><span>5</span>Account</li>
                     <li data-csv-step="5"><span>6</span>Confirm</li>
                 </ol>
 
@@ -396,11 +396,15 @@
 
                     <section class="csv-step-panel" data-csv-step-panel="4" hidden>
                         <p class="csv-step-description">
-                            Choose the single Sure account for this template. If an account identifier column is mapped, its values must match this account. For unattended imports without that column, the filename pattern selects the template.
+                            Each template imports to one account. Create a separate template for each account and bank CSV layout you use. If an account identifier column is mapped, its values must match that account. For unattended imports without that column, the filename pattern selects the template.
                         </p>
                         <div id="csv-template-account-mapping">
-                            <h3>Sure Account</h3>
-                            <div id="csv-template-account-options" class="csv-template-account-options"></div>
+                            <label class="csv-template-account-select">
+                                Imports to account
+                                <select id="csv-template-account-select" required>
+                                    <option value="">Choose an account</option>
+                                </select>
+                            </label>
                             <div id="csv-account-validation-summary" class="csv-validation-summary" role="status"></div>
                         </div>
                     </section>

@@ -444,19 +444,17 @@ function initializeCsvImportWizard() {
             refreshCsvPreview();
         }
     );
-    document.getElementById('csv-template-account-options').addEventListener(
+    document.getElementById('csv-template-account-select').addEventListener(
         'change',
         event => {
-            if (event.target.name === 'csv-template-account') {
-                csvWizardAccountRef = event.target.value;
-                csvWizardValidation = {error_count: 0, errors: []};
-                document.getElementById('csv-account-validation-summary')
-                    .replaceChildren();
-                document.getElementById('csv-validation-summary')
-                    .replaceChildren();
-                renderCsvPreview(csvWizardPreview);
-                updateCsvWizardNextButton();
-            }
+            csvWizardAccountRef = event.target.value;
+            csvWizardValidation = {error_count: 0, errors: []};
+            document.getElementById('csv-account-validation-summary')
+                .replaceChildren();
+            document.getElementById('csv-validation-summary')
+                .replaceChildren();
+            renderCsvPreview(csvWizardPreview);
+            updateCsvWizardNextButton();
         }
     );
     document.getElementById('csv-import-next').addEventListener(
@@ -494,7 +492,7 @@ function openCsvImportWizard(file) {
     document.getElementById('csv-import-form').reset();
     document.getElementById('csv-template-existing').innerHTML =
         '<option value="">Create a new template</option>';
-    document.getElementById('csv-template-account-options').replaceChildren();
+    document.getElementById('csv-template-account-select').replaceChildren();
     document.getElementById('csv-preview').replaceChildren();
     document.getElementById('csv-validation-summary').replaceChildren();
     document.getElementById('csv-account-validation-summary').replaceChildren();
@@ -515,7 +513,7 @@ function setCsvWizardStep(step) {
         1: 'Configure your import',
         2: 'Map your columns',
         3: 'Clean your CSV',
-        4: 'Select Sure Account',
+        4: 'Imports to account',
         5: 'Confirm your import'
     };
     document.getElementById('csv-import-title').textContent = titles[csvWizardStep];
@@ -621,7 +619,7 @@ function validateCsvAccountMapping() {
         item => item.ref === csvWizardAccountRef
     );
     if (!account) {
-        throw new Error('Choose the Sure account for this CSV template.');
+        throw new Error('Choose the account this template imports to.');
     }
 }
 
@@ -650,7 +648,7 @@ function renderCsvImportSummary() {
     addRow('Amount', amountSummary);
     addRow('Currency', document.getElementById('csv-currency').value);
     addRow(
-        'Sure account',
+        'Imports to account',
         accountColumn
             ? `${accountRoute} (verified against ${accountColumn})`
             : accountRoute
@@ -1042,20 +1040,20 @@ async function validateCsvWizardImport(
 }
 
 function renderCsvTemplateAccount() {
-    const container = document.getElementById('csv-template-account-options');
-    if (!container) return;
-    container.replaceChildren();
+    const select = document.getElementById('csv-template-account-select');
+    if (!select) return;
+    select.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Choose an account';
+    select.appendChild(placeholder);
     csvWizardAccounts.forEach(account => {
-        const label = document.createElement('label');
-        label.className = 'csv-template-account-option';
-        const input = document.createElement('input');
-        input.type = 'radio';
-        input.name = 'csv-template-account';
-        input.value = account.ref;
-        input.checked = account.ref === csvWizardAccountRef;
-        label.append(input, document.createTextNode(account.label));
-        container.appendChild(label);
+        const option = document.createElement('option');
+        option.value = account.ref;
+        option.textContent = account.label;
+        select.appendChild(option);
     });
+    select.value = csvWizardAccountRef;
 }
 
 function setCsvDateFormat(value) {

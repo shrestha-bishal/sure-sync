@@ -3,11 +3,11 @@
 {% block title %}Transactions - Sure Sync{% endblock %}
 
 {% block content %}
-    <section class="transactions-page" aria-labelledby="transactions-title">
-        <header class="transactions-page-header">
+    <section class="app-page transactions-page" aria-labelledby="transactions-title">
+        <header class="app-page-header">
             <div>
-                <h1 id="transactions-title">Transactions</h1>
-                <p>Review imported transactions across your accounts. Select a transaction to view its details.</p>
+                <h1 class="app-page-title" id="transactions-title">Transactions</h1>
+                <p class="app-page-description">Review imported transactions across your accounts. Select a transaction to view its details.</p>
             </div>
             <div class="transactions-record-count">
                 <span>{{ total_count }}</span>
@@ -29,7 +29,7 @@
             </label>
         </form>
 
-        <div class="transactions-table-wrapper">
+        <div class="app-card transactions-table-wrapper">
             <table class="transactions-table">
                 <thead>
                     <tr>
@@ -80,7 +80,7 @@
                                 <span class="transaction-amount">{{ formatted_amount }}</span>
                             </td>
                             <td>
-                                <span class="transaction-status status-{{ status }}">
+                                <span class="app-badge transaction-status status-{{ status }}">
                                     {% if status == "sent" %}Sent
                                     {% elif status == "failed" %}Failed
                                     {% elif status == "duplicate" %}Duplicate
@@ -166,7 +166,7 @@
                             <span data-detail-field="amount">-</span>
                             <span data-detail-field="currency">-</span>
                         </div>
-                        <span class="transaction-status" data-detail-status>Not recorded</span>
+                        <span class="app-badge transaction-status" data-detail-status>Not recorded</span>
                     </div>
                 </section>
                 <section class="transaction-details-section" aria-labelledby="transaction-details-overview-title">

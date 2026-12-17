@@ -116,7 +116,7 @@
         const status = row.dataset.status;
         const statusBadge = content.querySelector('[data-detail-status]');
         statusBadge.textContent = statusLabels[status] || statusLabels.unknown;
-        statusBadge.className = `transaction-status status-${statusLabels[status] ? status : 'unknown'}`;
+        statusBadge.className = `app-badge transaction-status status-${statusLabels[status] ? status : 'unknown'}`;
 
         window.AppSidePanel.open({
             title: 'Transaction details',

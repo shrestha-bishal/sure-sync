@@ -34,6 +34,15 @@
             <img src="/static/icons/lucide-arrow-left-right.svg" alt="" aria-hidden="true">
             <span>Transactions</span>
         </a>
+        <a
+            class="dashboard-nav-item{% if request.url.path == '/formats' %} is-active{% endif %}"
+            href="/formats"
+            aria-label="Formats"
+            {% if request.url.path == '/formats' %}aria-current="page"{% endif %}
+        >
+            <i class="fa-solid fa-file-lines" aria-hidden="true"></i>
+            <span>Formats</span>
+        </a>
     </nav>
     {% if auth_enabled %}
         <form class="dashboard-logout-form" method="post" action="/logout">
