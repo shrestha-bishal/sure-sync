@@ -12,11 +12,6 @@ def account_ref(bank_id: str | None, account_id: str) -> str:
     return f"{bank_id or ''}:{account_id}"
 
 
-class CsvImport(SQLModel):
-    template: str = Field(min_length=1)
-    filename_pattern: str | None = Field(default=None, min_length=1)
-
-
 class OpeningBalance(SQLModel):
     amount: Decimal
     date: date
@@ -41,7 +36,6 @@ class Account(SQLModel):
     bank_id: str | None = None
     notes: str | None = None
     delivery_mode: Literal["push", "simplefin"] = "push"
-    csv_import: CsvImport | None = None
     opening_balance: OpeningBalance | None = None
 
     @model_validator(mode="after")

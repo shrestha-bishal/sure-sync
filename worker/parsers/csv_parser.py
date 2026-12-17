@@ -233,24 +233,18 @@ class CsvParser:
         filename = os.path.basename(file_path).casefold()
         matches = []
 
-        for account in load_accounts():
-            csv_import = account.csv_import
-            if csv_import is None:
+        for name, template in templates.items():
+            if not isinstance(template, dict):
                 continue
-            pattern = csv_import.filename_pattern
+            pattern = template.get("filename_pattern")
+            if pattern is None:
+                continue
             if not isinstance(pattern, str) or not pattern.strip():
                 raise ValueError(
-                    f"Account '{account.account_ref}' has an invalid "
-                    "CSV filename_pattern"
+                    f"CSV template '{name}' has an invalid filename_pattern"
                 )
-            if fnmatch.fnmatchcase(filename, pattern.casefold()):
-                template = templates.get(csv_import.template)
-                if not isinstance(template, dict):
-                    raise ValueError(
-                        f"CSV template '{csv_import.template}' configured for "
-                        f"account '{account.account_ref}' is not configured"
-                    )
-                matches.append((csv_import.template, template))
+            if fnmatch.fnmatchcase(filename, pattern.strip().casefold()):
+                matches.append((name, template))
 
         if len(matches) > 1:
             names = ", ".join(name for name, _ in matches)
@@ -267,29 +261,22 @@ class CsvParser:
 
     @staticmethod
     def _get_account(template_name, source_account_ref):
-        matching_account_imports = [
+        if not isinstance(source_account_ref, str) or not source_account_ref:
+            raise ValueError(
+                f"CSV template '{template_name}' requires an account reference"
+            )
+        matching_accounts = [
             account
             for account in load_accounts()
-            if (
-                account.csv_import is not None
-                and account.csv_import.template == template_name
-            )
+            if account.account_ref == source_account_ref
         ]
 
-        if not matching_account_imports:
+        if not matching_accounts:
             raise ValueError(
-                f"CSV template '{template_name}' is not configured for "
-                "a single account"
+                f"CSV template '{template_name}' account "
+                f"'{source_account_ref}' is not configured"
             )
-        if len(matching_account_imports) > 1:
-            refs = ", ".join(
-                account.account_ref for account in matching_account_imports
-            )
-            raise ValueError(
-                f"CSV template '{template_name}' is configured for "
-                f"multiple accounts: {refs}"
-            )
-        return matching_account_imports[0]
+        return matching_accounts[0]
 
     @staticmethod
     def _get_amount_columns(template_name, amount_config):

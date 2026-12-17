@@ -132,10 +132,6 @@ class WebUploadTests(unittest.TestCase):
                 account_id="123456",
                 account_name="Checking",
                 bank_id="example-bank",
-                csv_import={
-                    "template": "example-bank",
-                    "filename_pattern": "checking-*.csv",
-                },
             )
             template = {
                 "account": account.account_ref,
@@ -240,7 +236,7 @@ class WebUploadTests(unittest.TestCase):
             with patch.object(account_config, "CONFIG_PATH", config_path):
                 account_config.save_accounts([account])
                 result = asyncio.run(
-                    web_api.validate_csv_import(
+                    web_api.validate_csv_template(
                         _request_with_body(csv_body),
                         filename="checking.csv",
                         template_name="checking",
@@ -262,7 +258,7 @@ class WebUploadTests(unittest.TestCase):
             )
             self.assertEqual(result["errors"][1]["row"], 3)
             self.assertIn("invalid amount", result["errors"][1]["message"])
-            self.assertIsNone(saved_account.csv_import)
+            self.assertEqual(saved_account.account_id, "123456")
             self.assertEqual(saved_templates, {})
 
     def test_csv_validation_rejects_duplicate_filename_patterns(self):
@@ -274,10 +270,6 @@ class WebUploadTests(unittest.TestCase):
                 account_id="123456",
                 account_name="Checking",
                 bank_id="example-bank",
-                csv_import={
-                    "template": "checking",
-                    "filename_pattern": "checking-*.csv",
-                },
             )
             selected_account = Account(
                 sure_account_id="sure-456",
@@ -291,9 +283,15 @@ class WebUploadTests(unittest.TestCase):
                     configured_account,
                     selected_account,
                 ])
+                account_config.save_csv_templates({
+                    "checking": {
+                        "account": configured_account.account_ref,
+                        "filename_pattern": "checking-*.csv",
+                    },
+                })
                 with self.assertRaises(HTTPException) as error:
                     asyncio.run(
-                        web_api.validate_csv_import(
+                        web_api.validate_csv_template(
                             _request_with_body(b""),
                             filename="savings.csv",
                             template_name="savings",
@@ -343,7 +341,7 @@ class WebUploadTests(unittest.TestCase):
             with patch.object(account_config, "CONFIG_PATH", config_path):
                 account_config.save_accounts([account])
                 clean_result = asyncio.run(
-                    web_api.validate_csv_import(
+                    web_api.validate_csv_template(
                         _request_with_body(csv_body),
                         filename="checking.csv",
                         template_name="checking",
@@ -354,7 +352,7 @@ class WebUploadTests(unittest.TestCase):
 
                 template["account"] = account.account_ref
                 account_result = asyncio.run(
-                    web_api.validate_csv_import(
+                    web_api.validate_csv_template(
                         _request_with_body(csv_body),
                         filename="checking.csv",
                         template_name="checking",
@@ -413,72 +411,12 @@ class WebUploadTests(unittest.TestCase):
                 saved_templates = account_config.load_csv_templates()
 
             self.assertEqual(saved_account.sure_account_id, "sure-123")
-            self.assertEqual(saved_account.csv_import.template, "checking")
-            self.assertEqual(
-                saved_account.csv_import.filename_pattern,
-                "checking-*.csv",
-            )
+            self.assertEqual(saved_account.account_ref, account.account_ref)
             self.assertEqual(saved_templates["checking"], result["template"])
             self.assertEqual(result["template"]["account"], account.account_ref)
-            self.assertNotIn("filename_pattern", saved_templates["checking"])
-
-    def test_account_save_persists_csv_template_and_account_together(self):
-        with tempfile.TemporaryDirectory() as root:
-            config_path = os.path.join(root, "config.yml")
-            account = {
-                "sure_account_id": "sure-123",
-                "bank_name": "Example Bank",
-                "account_id": "123456",
-                "account_name": "Checking",
-                "bank_id": "example-bank",
-                "csv_import": {
-                    "template": "checking",
-                    "filename_pattern": "checking-*.csv",
-                },
-            }
-            template = {
-                "delimiter": ",",
-                "encoding": "utf-8-sig",
-                "skip_rows": 0,
-                "date_format": "%Y-%m-%d",
-                "decimal_separator": ".",
-                "currency": "AUD",
-                "columns": {
-                    "date": "Date",
-                    "description": "Description",
-                    "account": None,
-                },
-                "amount": {
-                    "column": "Amount",
-                    "positive_is": "income",
-                },
-            }
-
-            with patch.object(account_config, "CONFIG_PATH", config_path):
-                result = asyncio.run(
-                    web_api.save_account_with_csv_import({
-                        "account": account,
-                        "previous_account_ref": None,
-                        "template": template,
-                    })
-                )
-                saved_account = account_config.load_accounts()[0]
-                saved_templates = account_config.load_csv_templates()
-
-            self.assertTrue(result["success"])
-            self.assertEqual(saved_account.csv_import.template, "checking")
             self.assertEqual(
-                saved_account.csv_import.filename_pattern,
+                saved_templates["checking"]["filename_pattern"],
                 "checking-*.csv",
-            )
-            self.assertEqual(saved_templates["checking"]["columns"]["date"], "Date")
-            self.assertNotIn(
-                "filename_pattern",
-                saved_templates["checking"],
-            )
-            self.assertEqual(
-                saved_templates["checking"]["account"],
-                saved_account.account_ref,
             )
 
     def test_csv_upload_without_account_column_uses_template_account(self):
@@ -490,10 +428,6 @@ class WebUploadTests(unittest.TestCase):
                 account_id="123456",
                 account_name="Checking",
                 bank_id="example-bank",
-                csv_import={
-                    "template": "single-account",
-                    "filename_pattern": "checking-*.csv",
-                },
             )
             template = {
                 "account": account.account_ref,

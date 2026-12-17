@@ -14,7 +14,6 @@ from core.models.account import Account
 from core.account_config import (
     account_ref as make_account_ref,
     load_csv_templates,
-    save_account_with_csv_template,
     save_csv_template_for_account,
 )
 from core.services.account_service import (
@@ -205,7 +204,7 @@ async def preview_csv(
 
 
 @router.post("/csv-validation")
-async def validate_csv_import(
+async def validate_csv_template(
     request: Request,
     filename: str,
     template_name: str,
@@ -258,39 +257,21 @@ async def validate_csv_import(
         )
     if selected_account_ref:
         normalized_pattern = filename_pattern.strip().casefold()
-        patterns = {normalized_pattern: account.account_ref}
-        for configured_account in configured_accounts:
-            configured_import = configured_account.csv_import
-            if (
-                configured_account.account_ref != account.account_ref
-                and configured_import is not None
-                and configured_import.template != template_name
-            ):
-                existing_pattern = configured_import.filename_pattern
-                if not isinstance(existing_pattern, str) or not existing_pattern.strip():
-                    raise HTTPException(
-                        status_code=422,
-                        detail=(
-                            f"Account '{configured_account.account_ref}' requires "
-                            "a filename pattern"
-                        ),
-                    )
-                normalized_existing = existing_pattern.strip().casefold()
-                if normalized_existing in patterns:
-                    assigned_account_ref = (
-                        configured_account.account_ref
-                        if normalized_existing == normalized_pattern
-                        else patterns[normalized_existing]
-                    )
-                    raise HTTPException(
-                        status_code=422,
-                        detail=(
-                            f"Filename pattern '{existing_pattern.strip()}' is "
-                            f"already assigned to account "
-                            f"'{assigned_account_ref}'"
-                        ),
-                    )
-                patterns[normalized_existing] = configured_account.account_ref
+        templates = load_csv_templates()
+        for existing_name, existing_template in templates.items():
+            if existing_name == template_name or not isinstance(existing_template, dict):
+                continue
+            existing_pattern = existing_template.get("filename_pattern")
+            if not isinstance(existing_pattern, str) or not existing_pattern.strip():
+                continue
+            if existing_pattern.strip().casefold() == normalized_pattern:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"Filename pattern '{filename_pattern.strip()}' is "
+                        f"already assigned to template '{existing_name}'"
+                    ),
+                )
 
     content = await _read_limited_body(request)
     if not content:
@@ -353,45 +334,6 @@ def _validate_csv_template_definition(name: str, template: dict) -> None:
         raise ValueError(f"CSV template '{name}' requires an amount mapping")
     amount_columns = CsvParser._get_amount_columns(name, amount)
     CsvParser._get_column_headers(name, columns, amount_columns)
-
-
-@router.post("/accounts/save-with-csv-template")
-async def save_account_with_csv_import(payload: dict):
-    account_data = payload.get("account")
-    template = payload.get("template")
-    previous_account_ref = payload.get("previous_account_ref")
-    if not isinstance(account_data, dict) or not isinstance(template, dict):
-        raise HTTPException(
-            status_code=400,
-            detail="Account and CSV template settings are required",
-        )
-    if (
-        previous_account_ref is not None
-        and not isinstance(previous_account_ref, str)
-    ):
-        raise HTTPException(status_code=400, detail="Invalid previous account reference")
-
-    try:
-        account = Account.model_validate(account_data)
-        if account.csv_import is None:
-            raise ValueError("CSV imports must be enabled for this account")
-        name = account.csv_import.template
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name):
-            raise ValueError(
-                "Template name must use letters, numbers, hyphens, or underscores"
-            )
-        _validate_csv_template_definition(name, template)
-        saved_template = save_account_with_csv_template(
-            account,
-            previous_account_ref,
-            name,
-            template,
-        )
-    except ValueError as error:
-        status_code = 409 if "Duplicate account mapping" in str(error) else 400
-        raise HTTPException(status_code=status_code, detail=str(error)) from error
-
-    return {"template": saved_template, "success": True}
 
 
 @router.post("/uploads")

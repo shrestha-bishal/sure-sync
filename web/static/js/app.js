@@ -1,14 +1,10 @@
 const pollingInterval = 3000
 let editingAccountRef = null;
-let editingAccountCsvTemplate = null;
-let editingSureAccountId = null;
 let editingOpeningBalance = null;
-let csvTemplateBeingEdited = null;
-let csvTemplateSettingsLoad = Promise.resolve();
 let csvWizardFile = null;
 let csvWizardTemplates = {};
 let csvWizardAccounts = [];
-let csvWizardFilenamePatternsByAccountRef = new Map();
+let csvWizardFilenamePatternsByTemplateName = new Map();
 let csvWizardPreview = null;
 let csvWizardValidation = null;
 let csvWizardAccountRef = '';
@@ -211,29 +207,6 @@ async function saveAccount() {
     if (data.delivery_mode === "simplefin") {
         data.sure_account_id = null;
     }
-    const csvImportEnabled = form.elements.csv_import_enabled.checked;
-    const csvTemplate = String(data.csv_import_template || '').trim();
-    const csvFilenamePattern = String(data.csv_import_filename_pattern || '').trim();
-    delete data.csv_import_enabled;
-    delete data.csv_import_template;
-    delete data.csv_import_filename_pattern;
-    if (csvImportEnabled) {
-        if (!csvTemplate) {
-            alert("Enter a CSV template name.");
-            return;
-        }
-        if (!csvFilenamePattern) {
-            alert("Enter a filename pattern for CSV imports.");
-            return;
-        }
-        data.csv_import = {
-            template: csvTemplate,
-            filename_pattern: csvFilenamePattern
-        };
-    } else {
-        data.csv_import = null;
-    }
-
     const isEditing = editingAccountRef !== null;
     const saveButtons = document.querySelectorAll(
         '#account-modal-content .save-account-btn'
@@ -243,42 +216,16 @@ async function saveAccount() {
     });
 
     try {
-        let response;
-        if (csvImportEnabled) {
-            if (editingAccountCsvTemplate) {
-                await csvTemplateSettingsLoad;
-                if (!csvTemplateBeingEdited) {
-                    throw new Error(
-                        'Unable to load the existing CSV template settings.'
-                    );
-                }
-            }
-            const template = buildCsvTemplateSettings(
-                data.csv_import.template,
-                data.csv_import.filename_pattern,
-                data
-            );
-            response = await fetch('/api/accounts/save-with-csv-template', {
-                method: 'POST',
+        const response = await fetch(
+            isEditing
+                ? `/api/accounts/${encodeURIComponent(editingAccountRef)}`
+                : '/api/accounts',
+            {
+                method: isEditing ? 'PUT' : 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({
-                    account: data,
-                    previous_account_ref: editingAccountRef,
-                    template
-                })
-            });
-        } else {
-            response = await fetch(
-                isEditing
-                    ? `/api/accounts/${encodeURIComponent(editingAccountRef)}`
-                    : '/api/accounts',
-                {
-                    method: isEditing ? 'PUT' : 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify(data)
-                }
-            );
-        }
+                body: JSON.stringify(data)
+            }
+        );
 
         if (!response.ok) {
             throw new Error(await responseErrorMessage(response, isEditing
@@ -294,84 +241,6 @@ async function saveAccount() {
             button.disabled = false;
         });
     }
-}
-
-function buildCsvTemplateSettings(templateName, filenamePattern, accountData) {
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(templateName)) {
-        throw new Error(
-            'Template name must use letters, numbers, hyphens, or underscores.'
-        );
-    }
-    if (!filenamePattern) {
-        throw new Error('Enter a filename pattern for CSV imports.');
-    }
-    const currency = document.getElementById('csv-editor-currency').value;
-    if (!currency) {
-        throw new Error('Choose a currency for this CSV template.');
-    }
-
-    const skipRows = Number(
-        document.getElementById('csv-editor-skip-rows').value
-    );
-    if (!Number.isInteger(skipRows) || skipRows < 0) {
-        throw new Error('Rows to skip must be a non-negative whole number.');
-    }
-
-    const dateColumn = document.getElementById('csv-editor-column-date').value.trim();
-    const descriptionColumn = document
-        .getElementById('csv-editor-column-description')
-        .value
-        .trim();
-    const amountColumn = document
-        .getElementById('csv-editor-column-amount')
-        .value
-        .trim();
-    if (!dateColumn || !descriptionColumn || !amountColumn) {
-        throw new Error('Enter the date, description, and amount columns.');
-    }
-
-    const template = csvTemplateBeingEdited
-        ? JSON.parse(JSON.stringify(csvTemplateBeingEdited))
-        : {};
-    template.account = `${accountData.bank_id || ''}:${accountData.account_id}`;
-    template.delimiter = document.getElementById('csv-editor-delimiter').value;
-    template.encoding = document.getElementById('csv-editor-encoding').value;
-    template.skip_rows = skipRows;
-    template.date_format =
-        document.getElementById('csv-editor-date-format').value;
-    template.decimal_separator =
-        document.getElementById('csv-editor-decimal-separator').value;
-    template.currency = currency;
-
-    const thousandsSeparator = document
-        .getElementById('csv-editor-thousands-separator')
-        .value;
-    if (thousandsSeparator === 'auto') {
-        delete template.thousands_separator;
-    } else {
-        template.thousands_separator = thousandsSeparator;
-    }
-
-    template.columns = {
-        ...(template.columns || {}),
-        date: dateColumn,
-        description: descriptionColumn,
-        balance: document
-            .getElementById('csv-editor-column-balance')
-            .value
-            .trim() || null,
-        account: document
-            .getElementById('csv-editor-column-account')
-            .value
-            .trim() || null
-    };
-    delete template.columns.currency;
-    template.amount = {
-        ...(template.amount || {}),
-        column: amountColumn,
-        positive_is: document.getElementById('csv-editor-positive-is').value
-    };
-    return template;
 }
 
 async function responseErrorMessage(response, fallback) {
@@ -431,11 +300,6 @@ document.addEventListener('DOMContentLoaded', () => {
             editAccount(button.dataset.editAccount);
         });
     });
-
-    const csvImportEnabled = document.getElementById('csv-import-enabled');
-    if (csvImportEnabled) {
-        csvImportEnabled.addEventListener('change', updateCsvAccountFields);
-    }
 
     document.querySelectorAll('[data-delete-account]').forEach(button => {
         button.addEventListener('click', () => {
@@ -818,10 +682,10 @@ async function loadCsvWizardOptions() {
     const pushAccounts = configuredAccounts.filter(
         account => account.delivery_mode === "push"
     );
-    csvWizardFilenamePatternsByAccountRef = new Map(
-        pushAccounts.map(account => [
-            account.account_ref,
-            account.csv_import?.filename_pattern || ''
+    csvWizardFilenamePatternsByTemplateName = new Map(
+        Object.entries(csvWizardTemplates).map(([name, template]) => [
+            name,
+            template.filename_pattern || ''
         ])
     );
     pushAccounts.forEach(account => {
@@ -1282,7 +1146,7 @@ async function loadCsvTemplate(name) {
 
     document.getElementById('csv-template-name').value = name;
     document.getElementById('csv-filename-pattern').value =
-        csvWizardFilenamePatternsByAccountRef.get(template.account) || '';
+        csvWizardFilenamePatternsByTemplateName.get(name) || '';
     const mappedAccount = csvWizardAccounts.find(
         account => account.ref === template.account
     );
@@ -1415,8 +1279,11 @@ async function submitCsvImport(event) {
             ));
         }
         const savedTemplate = {...template};
-        delete savedTemplate.filename_pattern;
         csvWizardTemplates[name] = savedTemplate;
+        csvWizardFilenamePatternsByTemplateName.set(
+            name,
+            savedTemplate.filename_pattern
+        );
 
         const uploadParams = new URLSearchParams({
             filename: csvWizardFile.name,
@@ -1443,15 +1310,12 @@ async function submitCsvImport(event) {
 
 function openModal() {
     editingAccountRef = null;
-    editingAccountCsvTemplate = null;
-    editingSureAccountId = null;
     editingOpeningBalance = null;
     document.getElementById("modal").style.display = "flex";
     document.getElementById("account-modal-title").innerText = "Add Account";
     document.getElementById("accountForm").reset();
     populateSureAccounts();
     updateDeliveryModeFields();
-    updateCsvAccountFields();
 }
 
 function updateDeliveryModeFields() {
@@ -1466,134 +1330,6 @@ function updateDeliveryModeFields() {
 
 function closeModal() {
     document.getElementById("modal").style.display = "none";
-}
-
-function updateCsvAccountFields() {
-    const enabled = document.getElementById('csv-import-enabled').checked;
-    const panel = document.getElementById('csv-template-editor-panel');
-    const accountModal = document.getElementById('account-modal-content');
-    panel.setAttribute('aria-hidden', String(!enabled));
-    panel.inert = !enabled;
-    accountModal.classList.toggle('csv-editor-open', enabled);
-
-    const templateName = document.getElementById('csv-import-template').value.trim();
-    const hasExistingTemplate = Boolean(
-        enabled
-        && editingAccountRef
-        && editingAccountCsvTemplate
-    );
-
-    if (hasExistingTemplate) {
-        csvTemplateSettingsLoad = loadCsvTemplateEditorSettings();
-    } else {
-        csvTemplateSettingsLoad = Promise.resolve();
-        clearCsvTemplateEditorSettings();
-    }
-}
-
-function setCsvEditorSelectValue(selectId, value) {
-    const select = document.getElementById(selectId);
-    select.querySelectorAll('[data-saved-option]').forEach(option => option.remove());
-    const selectedValue = String(value ?? '');
-    if (!Array.from(select.options).some(option => option.value === selectedValue)) {
-        const option = document.createElement('option');
-        option.value = selectedValue;
-        option.textContent = `Saved value (${selectedValue})`;
-        option.dataset.savedOption = 'true';
-        select.appendChild(option);
-    }
-    select.value = selectedValue;
-}
-
-function clearCsvTemplateEditorSettings() {
-    csvTemplateBeingEdited = null;
-    setCsvEditorSelectValue('csv-editor-delimiter', ',');
-    setCsvEditorSelectValue('csv-editor-encoding', 'utf-8-sig');
-    document.getElementById('csv-editor-skip-rows').value = '0';
-    setCsvEditorSelectValue('csv-editor-date-format', '%d/%m/%Y');
-    setCsvEditorSelectValue('csv-editor-decimal-separator', '.');
-    setCsvEditorSelectValue('csv-editor-thousands-separator', 'auto');
-    setCsvEditorSelectValue('csv-editor-positive-is', 'income');
-    document.getElementById('csv-editor-column-date').value = '';
-    document.getElementById('csv-editor-column-description').value = '';
-    document.getElementById('csv-editor-column-amount').value = '';
-    document.getElementById('csv-editor-column-account').value = '';
-    document.getElementById('csv-editor-column-balance').value = '';
-    populateCsvCurrencySelect('csv-editor-currency');
-    document.getElementById('csv-template-editor-error').hidden = true;
-}
-
-async function loadCsvTemplateEditorSettings() {
-    const error = document.getElementById('csv-template-editor-error');
-    error.hidden = true;
-    error.textContent = '';
-    csvTemplateBeingEdited = null;
-
-    try {
-        const templateName = editingAccountCsvTemplate;
-        if (!editingAccountRef || !templateName) {
-            throw new Error('Save the account and its CSV mapping before editing the template.');
-        }
-
-        const response = await fetch('/api/csv-templates');
-        if (!response.ok) {
-            throw new Error(await responseErrorMessage(
-                response,
-                'Unable to load CSV templates.'
-            ));
-        }
-        const result = await response.json();
-        csvTemplateBeingEdited = result.templates?.[templateName];
-        if (!csvTemplateBeingEdited) {
-            throw new Error(`CSV template '${templateName}' was not found.`);
-        }
-
-        const template = csvTemplateBeingEdited;
-        const columns = template.columns || {};
-        const amount = template.amount || {};
-        const linkedAccount = (allSureAccounts || []).find(
-            account => String(account.id) === String(editingSureAccountId)
-        );
-        populateCsvCurrencySelect(
-            'csv-editor-currency',
-            template.currency || linkedAccount?.currency
-        );
-        setCsvEditorSelectValue('csv-editor-delimiter', template.delimiter || ',');
-        setCsvEditorSelectValue('csv-editor-encoding', template.encoding || 'utf-8-sig');
-        document.getElementById('csv-editor-skip-rows').value =
-            String(template.skip_rows || 0);
-        setCsvEditorSelectValue(
-            'csv-editor-date-format',
-            template.date_format || '%d/%m/%Y'
-        );
-        setCsvEditorSelectValue(
-            'csv-editor-decimal-separator',
-            template.decimal_separator || '.'
-        );
-        setCsvEditorSelectValue(
-            'csv-editor-thousands-separator',
-            template.thousands_separator === undefined
-                ? 'auto'
-                : template.thousands_separator
-        );
-        document.getElementById('csv-editor-column-date').value =
-            columns.date || '';
-        document.getElementById('csv-editor-column-description').value =
-            columns.description || '';
-        document.getElementById('csv-editor-column-amount').value =
-            amount.column || '';
-        setCsvEditorSelectValue(
-            'csv-editor-positive-is',
-            amount.positive_is || 'income'
-        );
-        document.getElementById('csv-editor-column-account').value =
-            columns.account || '';
-        document.getElementById('csv-editor-column-balance').value =
-            columns.balance || '';
-    } catch (editorError) {
-        error.textContent = editorError.message || 'Unable to open CSV template editor.';
-        error.hidden = false;
-    }
 }
 
 async function deleteAccount(id) {
@@ -1629,8 +1365,6 @@ async function editAccount(id) {
     const account = await response.json();
 
     editingAccountRef = id;
-    editingSureAccountId = account.sure_account_id;
-    editingAccountCsvTemplate = account.csv_import?.template || null;
     editingOpeningBalance = account.opening_balance || null;
 
     const form = document.getElementById("accountForm");
@@ -1641,12 +1375,7 @@ async function editAccount(id) {
     form.account_id.value = account.account_id || "";
     form.delivery_mode.value = account.delivery_mode || "push";
     form.notes.value = account.notes || "";
-    form.csv_import_template.value = account.csv_import?.template || "";
-    form.csv_import_filename_pattern.value =
-        account.csv_import?.filename_pattern || "";
-    form.elements.csv_import_enabled.checked = Boolean(account.csv_import);
     updateDeliveryModeFields();
-    updateCsvAccountFields();
 
     document.querySelector(".modal-header").innerText = "Edit Account";
     document.getElementById("modal").style.display = "flex";

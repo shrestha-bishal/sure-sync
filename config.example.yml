@@ -9,13 +9,12 @@ accounts:
   #   opening_balance:
   #     amount: "1000.00"
   #     date: "2026-11-30" # Applies through the end of this day
-  #   csv_import:
-  #     template: "example-bank-checking"
-  #     filename_pattern: "checking-*.csv" # Must be unique across accounts
 
 # Optional reusable CSV import templates.
 csv_templates:
   # example-bank-checking:
+  #   filename_pattern: "checking-*.csv" # Optional; must be unique across templates
+  #   account: "example-bank:123456" # Target account as bank_id:account_id
   #   delimiter: ","
   #   encoding: "utf-8-sig"
   #   skip_rows: 0
