@@ -1,11 +1,9 @@
 (() => {
     const tableBody = document.querySelector('.transactions-table tbody');
-    const panel = document.getElementById('transaction-details-panel');
-    const backdrop = document.getElementById('transaction-details-backdrop');
-    const closeButton = document.getElementById('transaction-details-close');
+    const detailsTemplate = document.getElementById('transaction-details-template');
     const searchForm = document.querySelector('.transactions-toolbar');
     const searchInput = document.getElementById('transactions-search');
-    if (!tableBody || !panel || !backdrop || !closeButton) return;
+    if (!tableBody || !detailsTemplate || !window.AppSidePanel) return;
 
     if (searchForm && searchInput) {
         let searchTimeout;
@@ -65,14 +63,15 @@
         available: 'Available',
         unknown: 'Not recorded',
     };
-    let activeTrigger = null;
 
-    function setField(name, value) {
-        const field = panel.querySelector(`[data-detail-field="${name}"]`);
+    function setField(content, name, value) {
+        const field = content.querySelector(`[data-detail-field="${name}"]`);
         if (field) field.textContent = value || '-';
     }
 
     function showDetails(row) {
+        const fragment = detailsTemplate.content.cloneNode(true);
+        const content = fragment.querySelector('.transaction-details-content');
         const fields = {
             description: row.dataset.description,
             amount: row.dataset.formattedAmount,
@@ -96,47 +95,34 @@
             message: row.dataset.message,
         };
 
-        Object.entries(fields).forEach(([name, value]) => setField(name, value));
+        Object.entries(fields).forEach(([name, value]) => {
+            setField(content, name, value);
+        });
 
         const amount = Number(row.dataset.amount);
         const type = Number.isFinite(amount) && amount !== 0
             ? amount > 0 ? 'Income' : 'Expense'
             : '-';
-        const typeField = panel.querySelector('[data-detail-field="type"]');
+        const typeField = content.querySelector('[data-detail-field="type"]');
         typeField.textContent = type;
         typeField.classList.toggle('transaction-type-income', type === 'Income');
         typeField.classList.toggle('transaction-type-expense', type === 'Expense');
 
-        const payee = panel.querySelector('[data-detail-field="payee"]');
+        const payee = content.querySelector('[data-detail-field="payee"]');
         const payeeValue = row.dataset.payee;
         payee.textContent = payeeValue;
         payee.hidden = !payeeValue || payeeValue === row.dataset.description;
 
         const status = row.dataset.status;
-        const statusBadge = panel.querySelector('[data-detail-status]');
+        const statusBadge = content.querySelector('[data-detail-status]');
         statusBadge.textContent = statusLabels[status] || statusLabels.unknown;
         statusBadge.className = `transaction-status status-${statusLabels[status] ? status : 'unknown'}`;
 
-        activeTrigger = row;
-        backdrop.classList.add('is-open');
-        backdrop.setAttribute('aria-hidden', 'false');
-        panel.classList.add('is-open');
-        panel.removeAttribute('inert');
-        panel.setAttribute('aria-hidden', 'false');
-        document.body.classList.add('transaction-details-open');
-        closeButton.focus();
-    }
-
-    function closeDetails() {
-        if (!panel.classList.contains('is-open')) return;
-
-        panel.classList.remove('is-open');
-        panel.setAttribute('aria-hidden', 'true');
-        panel.setAttribute('inert', '');
-        backdrop.classList.remove('is-open');
-        backdrop.setAttribute('aria-hidden', 'true');
-        document.body.classList.remove('transaction-details-open');
-        if (activeTrigger) activeTrigger.focus();
+        window.AppSidePanel.open({
+            title: 'Transaction details',
+            content: fragment,
+            trigger: row,
+        });
     }
 
     tableBody.addEventListener('click', event => {
@@ -151,37 +137,4 @@
         showDetails(row);
     });
 
-    closeButton.addEventListener('click', closeDetails);
-    backdrop.addEventListener('click', closeDetails);
-
-    document.addEventListener('keydown', event => {
-        if (!panel.classList.contains('is-open')) return;
-
-        if (event.key === 'Escape') {
-            event.preventDefault();
-            closeDetails();
-            return;
-        }
-
-        if (event.key !== 'Tab') return;
-
-        const focusable = [...panel.querySelectorAll(
-            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        )];
-        if (!focusable.length) {
-            event.preventDefault();
-            closeButton.focus();
-            return;
-        }
-
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault();
-            last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault();
-            first.focus();
-        }
-    });
 })();

@@ -448,6 +448,8 @@ class AccountConfigTests(unittest.TestCase):
         self.assertIn('name="sure_account_id"', settings.body.decode())
         self.assertIn('type="text"', settings.body.decode())
         self.assertIn('name="delivery_mode"', settings.body.decode())
+        self.assertIn('id="app-side-panel"', dashboard.body.decode())
+        self.assertIn('/static/js/app-side-panel.js', dashboard.body.decode())
 
     def test_dashboard_displays_sure_account_name(self):
         from unittest.mock import Mock
